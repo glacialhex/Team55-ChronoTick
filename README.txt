@@ -1,15 +1,27 @@
 ChronoTick
 Team 55
-CSE361 Project 3, Phase 1
+CSE361 Project 3, Phase 2 (Milestone 2)
 
 ChronoTick sends the same future deadline to several UDP clients. Each
 client translates it to its local clock and records a marker when due.
+Version 2 of the protocol adds periodic clock synchronisation with a
+filtered offset, acknowledgement and retransmission of commands, and
+explicit handling of duplicate and late commands. The protocol is
+described in docs/Mini-RFC.md and the results in docs/Report.md.
 
 Requirements
 
-Python 3.8 or later. Everything used by the prototype is in the Python
-standard library. Open a terminal in the extracted folder. On Windows,
-use py -3 in place of python3 if the Python launcher is installed.
+Python 3.8 or later. server.py, client.py and experiment.py only use the
+Python standard library. analyze.py needs pandas and matplotlib:
+
+    python3 -m pip install -r requirements.txt
+
+The experiments need Linux with iproute2 (tc), tcpdump and sudo rights
+for netem. Run them from the repository root.
+
+Environment used for the evidence
+
+    TODO (Shahd): OS, kernel (uname -r), Python version, tc -V
 
 Run one exchange
 
@@ -23,54 +35,75 @@ Start the client while the server is waiting for INIT. The server listens
 on 127.0.0.1:39555 by default. If the port is in use, give both commands
 the same unused --port. The server and client exit after the exchange.
 
-INIT and INIT_ACK provide the clock sample. DATA sends a deadline 350 ms
-ahead. The client logs marker and returns ACTION_CONFIRM. The server logs
-confirmation and result. Packet records show the message kind, sequence,
-peer, byte count and timestamps. Timestamps ending in _us are monotonic
-microseconds. They are not times of day.
+New options in Phase 2
 
-Run the four-client baseline
+    client.py --skew-ms N        Add N ms to the client clock (testing only).
+    server.py --warmup-ms N      Sync period before the first DATA (default 1500).
+    server.py --confirm-wait-ms N
+                                 Wait after the target for confirmations
+                                 (default 300).
 
-    python3 baseline.py --runs 5 --out baseline-local
+    TODO: check the option names and defaults against the merged code.
 
-Each run starts one server and four clients on 127.0.0.1. It schedules 50
-commands with a 350 ms lead and no added impairment. Use a new --out
-folder each time. The runner uses an available UDP port by default. For a
-short demo, use:
+Run all experiments (Linux)
 
-    python3 baseline.py --commands 5 --out demo-baseline
+    ./run_experiments.sh
 
-A run passes when all four clients confirm every command, no deadline
-miss is logged, the largest client spread is at most 5 ms and no
-confirmed execution is more than 15 ms from its target. Client spread is
-the difference between the earliest and latest estimated execution
-times for the same sequence. The 15 ms check is measured against the
-server target.
+This applies each netem scenario to lo, runs experiment.py 5 times with
+50 commands and a 350 ms lead, captures runs 1 and 2 on UDP port 39555,
+and clears netem at the end, also on errors. Clients use clock skews of
++40, -25, +10 and -60 ms. To run one scenario by hand:
+
+    ./netem/apply.sh jitter
+    python3 experiment.py --scenario jitter --runs 5 --commands 50 --lead-ms 350 --out results/jitter
+    ./netem/clear.sh
+
+    TODO (Shahd): check these commands against experiment.py.
+
+netem commands
+
+    baseline   none
+    delay      sudo tc qdisc add dev lo root netem delay 50ms
+    jitter     sudo tc qdisc add dev lo root netem delay 40ms 20ms
+    loss       sudo tc qdisc add dev lo root netem loss 5% 10%
+    clear      sudo tc qdisc del dev lo root
+
+"loss 5% 10%" is 5% loss with 10% correlation, which gives bursts. On lo
+the delay applies to each direction, so the RTT is about twice the delay.
+
+    TODO (Shahd): seed used or not.
+
+Analyse the results
+
+    python3 analyze.py evidence/phase2
+
+This writes evidence/phase2/results_table.csv, results_table.md,
+runs_table.csv and the plots in evidence/phase2/plots/. Every table and
+plot in the report comes from this command.
 
 Included evidence
 
-    evidence/baseline/environment.json  Platform and Python version
-    evidence/baseline/summary.csv        Five baseline trials
-    evidence/baseline/run-*/             Packet logs and timing CSVs
-    evidence/captures/                   Packet traces for runs 1 and 2
+    evidence/phase2/<scenario>/        Phase 2 runs: logs, CSVs, summary.csv
+    evidence/phase2/<scenario>/*.pcap  Captures of runs 1 and 2
+    evidence/phase2/plots/             Plots produced by analyze.py
+    evidence/baseline/, evidence/captures/, evidence/screenshots/
+                                       Phase 1 baseline evidence
 
-All five included loopback runs passed on macOS arm64. The largest
-client spread was 4.704 ms and the largest absolute target error was
-4.704 ms. The four processes share the machine clock, so these results
-measure local packet exchange and scheduling.
-
-Open either capture in Wireshark. To select the prototype's packets,
-use the display filter below. Type values in byte 3 of the UDP payload
-are 01 for INIT, 02 for INIT_ACK, 03 for DATA and 04 for ACTION_CONFIRM.
+Wireshark display filter for ChronoTick packets:
 
     udp.port == 39555 && udp.payload[0:2] == 43:54
 
-The PNGs in evidence/screenshots/ show baseline run 1 in Wireshark.
-init-handshake.png shows frames 1-8, the four INIT and INIT_ACK pairs.
-data-and-confirm.png shows DATA in frames 9-12 and ACTION_CONFIRM
-in frames 13-16. Frames 9 and 15 belong to the same client on port
-56531 and both carry sequence 1.
+Byte 3 of the UDP payload is the message type: 01 INIT, 02 INIT_ACK,
+03 DATA, 04 ACTION_CONFIRM, 05 SYNC_REQ, 06 SYNC_RESP, 07 DATA_ACK. The
+last byte of a DATA payload is the attempt number. The last byte of a
+DATA_ACK payload is its status: 00 accepted, 01 duplicate, 02 late.
 
-Demo video
+Phase 1 baseline
+
+experiment.py replaces the Phase 1 runner baseline.py. All five Phase 1 loopback runs passed on macOS arm64. The largest client
+spread was 4.704 ms. The PNGs in evidence/screenshots/ show Phase 1
+baseline run 1 in Wireshark.
+
+Phase 1 demo video
 
 https://drive.google.com/file/d/1P0D44kg9awJAmOflMRMGqc1AmAGBbu7s/view?usp=sharing
