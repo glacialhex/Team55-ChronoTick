@@ -1,0 +1,93 @@
+"""Wire format and packet logging for ChronoTick/1."""
+
+from dataclasses import dataclass
+from enum import IntEnum
+import json
+import struct
+import time
+
+
+MAGIC = b"CT"
+VERSION = 1
+MAX_PACKET = 256
+DEFAULT_PORT = 39555
+MIN_LEAD_US = 300_000
+MAX_LEAD_US = 1_000_000
+DEFAULT_HORIZON_US = 1_000_000
+MARKER = 1
+
+HEADER = struct.Struct("!2sBBIQ")
+INIT_BODY = struct.Struct("!HI")
+INIT_ACK_BODY = struct.Struct("!QQ")
+DATA_BODY = struct.Struct("!BQ")
+CONFIRM_BODY = struct.Struct("!QI")
+
+
+class Kind(IntEnum):
+    INIT = 1
+    INIT_ACK = 2
+    DATA = 3
+    ACTION_CONFIRM = 4
+
+
+BODY_FORMAT = {
+    Kind.INIT: INIT_BODY,
+    Kind.INIT_ACK: INIT_ACK_BODY,
+    Kind.DATA: DATA_BODY,
+    Kind.ACTION_CONFIRM: CONFIRM_BODY,
+}
+
+
+def now_us():
+    return time.monotonic_ns() // 1000
+
+
+@dataclass(frozen=True)
+class Packet:
+    kind: Kind
+    seq: int
+    timestamp_us: int
+    body: tuple
+
+
+def encode(kind, seq, timestamp_us, *body):
+    return HEADER.pack(MAGIC, VERSION, kind, seq, timestamp_us) + BODY_FORMAT[kind].pack(*body)
+
+
+def decode(raw):
+    if not HEADER.size <= len(raw) <= MAX_PACKET:
+        raise ValueError("invalid datagram size")
+    magic, version, kind_value, seq, timestamp_us = HEADER.unpack_from(raw)
+    if magic != MAGIC or version != VERSION:
+        raise ValueError("unknown protocol or version")
+    kind = Kind(kind_value)
+    body_format = BODY_FORMAT[kind]
+    if len(raw) != HEADER.size + body_format.size:
+        raise ValueError("wrong body length")
+    return Packet(kind, seq, timestamp_us, body_format.unpack_from(raw, HEADER.size))
+
+
+def emit(event, at_us=None, **fields):
+    if at_us is None:
+        at_us = now_us()
+    print(json.dumps({"event": event, "at_us": at_us, **fields}, separators=(",", ":")), flush=True)
+
+
+def send(sock, peer, kind, seq, timestamp_us, *body):
+    raw = encode(kind, seq, timestamp_us, *body)
+    sock.sendto(raw, peer)
+    emit("send", kind=kind.name, seq=seq, peer=list(peer), bytes=len(raw),
+         header_us=timestamp_us, body=body)
+
+
+def receive(sock):
+    raw, peer = sock.recvfrom(65535)
+    received_us = now_us()
+    try:
+        packet = decode(raw)
+    except ValueError as exc:
+        emit("recv_invalid", received_us, peer=list(peer), bytes=len(raw), reason=str(exc))
+        return None, peer, received_us
+    emit("recv", received_us, kind=packet.kind.name, seq=packet.seq, peer=list(peer),
+         bytes=len(raw), header_us=packet.timestamp_us, body=packet.body)
+    return packet, peer, received_us

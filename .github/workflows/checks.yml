@@ -1,0 +1,23 @@
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install lint tools
+        run: python -m pip install --quiet pyflakes
+      - name: Compile every Python file
+        run: python -m compileall -q .
+      - name: Lint (unused imports, undefined names, syntax errors)
+        run: python -m pyflakes $(git ls-files '*.py')
+      - name: Protocol self-test
+        run: python protocol.py
