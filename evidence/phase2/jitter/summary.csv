@@ -1,0 +1,6 @@
+scenario,run,udp_port,clients,commands,lead_ms,deadline_miss_count,duplicate_count,resends,missing_confirmations,min_divergence_ms,median_divergence_ms,max_divergence_ms,max_abs_target_error_ms,mean_abs_offset_error_ms,rtt_variance_ms2,passed,notes
+jitter,1,39555,4,50,350,0,3,3,0,2.167,6.981,20.477,11.487,3.517081632653061,241.6422377337568,True,
+jitter,2,39555,4,50,350,0,1,1,0,1.282,8.175,20.529,11.92,3.479979591836735,228.7091889834184,True,
+jitter,3,35077,4,50,350,0,2,2,0,1.174,8.4695,19.119,11.303,3.267535714285714,280.61196984056124,True,
+jitter,4,37447,4,50,350,0,0,0,0,1.114,8.404,16.417,12.549,3.139545918367347,230.64380916688359,True,
+jitter,5,47982,4,50,350,0,1,1,0,5.136,9.9785,17.786,11.32,3.82390306122449,253.22556160649208,True,

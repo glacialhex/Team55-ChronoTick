@@ -1,0 +1,20 @@
+{
+    "scenario": "loss",
+    "run": 4,
+    "udp_port": 46788,
+    "clients": 4,
+    "commands": 50,
+    "lead_ms": 350,
+    "deadline_miss_count": 0,
+    "duplicate_count": 2,
+    "resends": 3,
+    "missing_confirmations": 0,
+    "min_divergence_ms": 0.053,
+    "median_divergence_ms": 0.4515,
+    "max_divergence_ms": 2.129,
+    "max_abs_target_error_ms": 2.147,
+    "mean_abs_offset_error_ms": 0.040774869109947647,
+    "rtt_variance_ms2": 1.3879555128423016,
+    "passed": true,
+    "notes": ""
+}
