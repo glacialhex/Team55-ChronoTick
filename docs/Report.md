@@ -18,82 +18,89 @@ In Phase 1, ChronoTick worked on one machine with no network impairment. A serve
 
 # 2. Implementation changes
 
-**Protocol version 2 (Sarah).** The 16-byte header did not change. The version byte is now 2, DATA has an extra attempt byte, and there are three new message types: SYNC_REQ, SYNC_RESP and DATA_ACK. DATA_ACK carries a status code (accepted, duplicate or late). `protocol.py` includes a self-test that encodes and decodes one packet of every type. The full format is in section 3 of the Mini-RFC.
+**Protocol version 2 (Sarah).** The 16-byte header did not change. The version byte is now 2, DATA has an extra attempt byte, and there are three new message types: SYNC_REQ, SYNC_RESP and DATA_ACK. DATA_ACK carries a status code (accepted, duplicate or late). The full format is in section 3 of the Mini-RFC.
 
 **Client (Sarah).** The client was rewritten around one `select()` loop, so it can answer packets and send sync requests while it is waiting for a command to become due. It retries INIT every 500 ms, sends a burst of 5 sync requests at startup and then one every second, and keeps the last 8 samples. The offset it uses is the average of the 4 samples with the lowest RTT. For every DATA copy it sends DATA_ACK: duplicates are ignored, and a command that arrives after its local deadline is dropped and logged as a deadline miss instead of being executed late. The `--skew-ms` option adds a fixed offset to the client clock for testing.
 
-**Server (Ahmed).** The server also uses one event loop that handles every message type, so SYNC_REQ is answered during commands. It answers a repeated INIT from a registered client, waits 1.5 s after registration for the clients to synchronise, and resends DATA to any client that has not acknowledged it within an adaptive timeout (SRTT + 4 x RTTVAR, as in TCP, clamped between 20 and 200 ms, doubled on each resend, at most 5 attempts and never after the deadline). Only first-attempt ACKs update the RTT estimate (Karn's rule). A missing confirmation is logged in the result instead of ending the run.
+**Server (Ahmed).** The server also uses one event loop that handles every message type, so SYNC_REQ is answered during commands. It answers a repeated INIT from a registered client, waits 1.5 s after registration for the clients to synchronise, and resends DATA to any client that has not acknowledged it within an adaptive timeout (SRTT + 4 x RTTVAR, as in TCP, clamped between 20 and 200 ms). Before the first RTT sample the timeout is 100 ms. It doubles on each resend up to 400 ms, with at most 5 attempts and never after the deadline. Only first-attempt ACKs update the RTT estimate (Karn's rule). A missing confirmation is logged in the result instead of ending the run.
 
-**Test automation (Shahd).** `experiment.py` replaces `baseline.py`. It starts the server and four clients with skews of +40, -25, +10 and -60 ms, runs a scenario 5 times, and writes per-run CSVs and a summary. `run_experiments.sh` applies each netem scenario, runs the experiments, captures runs 1 and 2 with tcpdump, and always clears netem at the end.
+**Test automation (Shahd).** `experiment.py` replaces `baseline.py`. It starts the server and four clients with skews of +40, -25, +10 and -60 ms, runs a scenario 5 times, and writes per-run CSVs, a `run.json` with the run metrics and a summary. `run_experiments.sh` applies each netem scenario, runs the experiments, captures runs 1 and 2 with tcpdump, and always clears netem at the end. With `--with-stress` it also runs the extra stress scenario.
 
 **Analysis (Yousef).** `analyze.py` reads every scenario's CSVs and produces the results table and the plots in this report, so the numbers can be regenerated with one command.
 
-> TODO: check each paragraph against the merged code before submitting (option names, defaults).
-
 # 3. Test setup
-
-> TODO (from Shahd): fill in the real values.
 
 | Item | Value |
 |---|---|
-| OS | |
-| Kernel (`uname -r`) | |
-| Python | |
-| tc version | |
+| OS | Ubuntu 26.04.1 LTS on WSL2 |
+| Kernel (`uname -r`) | 6.18.58.1-microsoft-standard-WSL2 |
+| Python | 3.14.4 |
+| tc version | iproute2-6.19.0, libbpf 1.6.3 |
+| tcpdump | 4.99.6 |
 | Interface | lo (loopback) |
 | Clients and skews | 4 clients: +40, -25, +10, -60 ms |
-| Runs per scenario | 5 runs x 50 commands, 350 ms lead |
+| Runs per scenario | 5 runs x 50 commands, 350 ms lead (300 ms for stress) |
 | Captured runs | Runs 1 and 2 of every scenario, UDP port 39555 |
 
 | Scenario | netem command |
 |---|---|
 | Baseline | none |
-| Symmetric delay | `tc qdisc add dev lo root netem delay 50ms` |
-| High jitter | `tc qdisc add dev lo root netem delay 40ms 20ms` |
-| Bursty loss | `tc qdisc add dev lo root netem loss 5% 10%` (TODO: seed) |
+| Symmetric delay | `tc qdisc add dev lo root netem delay 50ms seed 361` |
+| High jitter | `tc qdisc add dev lo root netem delay 40ms 20ms seed 361` |
+| Bursty loss | `tc qdisc add dev lo root netem loss 5% 10% seed 361` |
+| Stress (extra) | `tc qdisc add dev lo root netem delay 150ms 100ms loss 5% 10% seed 361` |
 
-On loopback, netem delays every packet once, so 50 ms of delay applies in each direction and the RTT is about 100 ms.
+On loopback, netem delays every packet once, so 50 ms of delay applies in each direction and the RTT is about 100 ms. The bursty loss runs had no deadline misses, so the stress scenario from the Mini-RFC (section 6.2) was added to exercise the late-drop path.
 
 # 4. Results
 
 The table below is generated by `python3 analyze.py evidence/phase2` (`evidence/phase2/results_table.md`). Each cell is the minimum / median / maximum over the 5 runs.
 
-> TODO: paste `evidence/phase2/results_table.md` here after the full runs.
+| Metric (min / median / max over runs) | baseline | delay | jitter | loss | stress |
+|---|---|---|---|---|---|
+| Median divergence per run (ms) | 0.114 / 0.473 / 0.532 | 0.341 / 0.392 / 0.464 | 6.981 / 8.404 / 9.979 | 0.452 / 0.508 / 0.747 | 27.572 / 33.266 / 38.540 |
+| Max divergence per run (ms) | 0.406 / 0.922 / 3.518 | 0.742 / 0.960 / 1.349 | 16.417 / 19.119 / 20.529 | 1.816 / 2.129 / 8.085 | 64.305 / 77.959 / 95.587 |
+| Mean absolute offset error (ms) | 0.028 / 0.032 / 0.051 | 0.052 / 0.078 / 0.093 | 3.140 / 3.480 / 3.824 | 0.016 / 0.031 / 0.041 | 14.202 / 14.827 / 16.250 |
+| Deadline misses | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 1 / 2 |
+| DATA resends | 0 / 0 / 0 | 152 / 200 / 200 | 0 / 1 / 3 | 2 / 3 / 6 | 200 / 200 / 200 |
+| Missing confirmations | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 2 / 4 | 1 / 2 / 3 |
+| RTT variance (ms^2) | 0.123 / 0.859 / 1.735 | 0.110 / 0.175 / 1.624 | 228.709 / 241.642 / 280.612 | 0.143 / 1.642 / 4.365 | 6178.204 / 6761.960 / 8359.810 |
+| Runs passed | 5/5 | 5/5 | 5/5 | 5/5 | 5/5 |
+| Runs | 5 | 5 | 5 | 5 | 5 |
 
 **Execution divergence by scenario.** ![Divergence by scenario](../evidence/phase2/plots/divergence_by_scenario.png)
 
-> TODO: 2 to 4 sentences on why the numbers look this way, using the real values (for example, how much jitter widens divergence and how much of that comes from the offset error).
+Without jitter, the clients stay very close: the median divergence per run is 0.11 to 0.75 ms in the baseline, delay and loss scenarios, and the worst single command reached 3.5, 1.3 and 8.1 ms. Symmetric delay barely changes this, because the offset formula cancels a delay that is the same in both directions (mean offset error 0.05 to 0.09 ms). High jitter is the only scenario where divergence grows: the median per run is 7.0 to 10.0 ms and the worst command 16.4 to 20.5 ms. Almost all of it comes from the offset error, which rises from under 0.1 ms to 3.1 to 3.8 ms on average. Two clients whose offsets are wrong in opposite directions act up to twice that error apart.
 
 **Raw vs filtered offset (jitter).** ![Offset filter](../evidence/phase2/plots/offset_filter_jitter.png)
 
-> TODO: compare the spread of the raw samples with the filtered offset and with the expected offset (minus the skew).
+Over the 980 sync samples of the 5 jitter runs, the raw offset is off from the expected offset (minus the skew) by up to 18.8 ms, with a standard deviation of 8.5 ms, and 90% of samples fall between -14.5 and +14.4 ms. The filtered offset has a standard deviation of 4.4 ms and a mean absolute error of 3.5 ms, with 90% between -7.8 and +6.6 ms. Keeping only the 4 lowest-RTT samples out of 8 therefore halves the offset error, because a low RTT means both directions were delayed by a similar amount.
 
 **Deadline misses and resends (bursty loss).** ![Loss](../evidence/phase2/plots/loss_misses_resends.png)
 
-> TODO: explain the variance between runs (the loss pattern differs per run unless seeded) and where the deadline misses come from.
+netem used `seed 361`, so its random sequence was the same in every run, but the runs still differ (2 to 6 resends and 0 to 4 missing confirmations per run). The timing and order of packets change from run to run, so different packets meet the same loss bursts. No command was late in the loss runs: on loopback the resend timeout is near its 20 ms floor, so a resent copy still arrives long before the 350 ms deadline. All 10 missing confirmations belong to commands that all four clients executed (their markers are in the logs). The ACTION_CONFIRM itself was lost, and confirmations are not resent. Deadline misses only appeared in the stress scenario: 4 copies over its 5 runs, 3 of them second copies that arrived 8.0 to 10.1 ms late and 1 first copy that arrived 6.8 ms late. All 4 were dropped and acknowledged with status 2, and none was executed late.
 
 **RTT distribution.** ![RTT](../evidence/phase2/plots/rtt_by_scenario.png)
 
-> TODO: relate the RTT spread to the netem settings.
+The median RTT is 0.4 to 0.7 ms in the baseline and 100.8 to 101.2 ms with 50 ms delay, which is the delay applied in each direction plus the loopback time. With `delay 40ms 20ms` the median RTT is 78 to 81 ms and the variance 229 to 281 ms^2. netem draws the jitter uniformly within 20 ms, which has a variance of about 133 ms^2 per direction, so about 267 ms^2 is expected for the round trip. The stress scenario gives 6178 to 8360 ms^2 against an expected 6667 ms^2 for 100 ms of jitter. In the delay and stress scenarios almost every DATA copy was resent once (152 to 200 resends per run, see section 7). These duplicates were acknowledged with status 1 and ignored, so they did not change the divergence.
 
 # 5. Acceptance check
 
 | Scenario | Criterion | Result (worst run) | Passed |
 |---|---|---|---|
-| Baseline | Divergence within 5 ms | TODO | TODO |
-| Symmetric delay | Divergence within 15 ms | TODO | TODO |
-| High jitter | Divergence within 25 ms | TODO | TODO |
-| Bursty loss | Late packets dropped, no crash | TODO | TODO |
+| Baseline | Divergence within 5 ms | 3.518 ms (run 4) | Yes, 5/5 |
+| Symmetric delay | Divergence within 15 ms | 1.349 ms (run 3) | Yes, 5/5 |
+| High jitter | Divergence within 25 ms | 20.529 ms (run 2) | Yes, 5/5 |
+| Bursty loss | Late packets dropped, no crash | All runs completed, 0 late copies, up to 4 lost confirmations (run 3) | Yes, 5/5 |
+| Stress (extra) | Late packets dropped, no crash | 4 late copies dropped, none executed late, worst divergence 95.6 ms (run 1) | Yes, 5/5 |
 
-> TODO: for any failed run, give the likely cause.
+No run failed. The stress scenario has no divergence limit, and its divergence is large because its jitter (100 ms) is five times that of the high jitter scenario.
 
 # 6. Packet capture evidence
 
-> TODO (from Shahd): screenshots with one-line captions.
-
-1. A SYNC_REQ / SYNC_RESP pair.
-2. A DATA resend with attempt = 2.
-3. A DATA_ACK with status 2 (late) in the loss run.
+1. SYNC_REQ (18-byte payload) and SYNC_RESP (32-byte payload) exchanges between the four clients and port 39555, high jitter run 1. ![Sync exchange](../evidence/phase2/SreenShots/sync-exchange.png)
+2. DATA copies with attempt = 2, resent to all four clients for each command, symmetric delay run 1. ![DATA resend](../evidence/phase2/SreenShots/data-resendAttempt2.png)
+3. Two DATA_ACKs with status 2 (late) from client 4 for sequences 6 and 12, frames 203 and 352, stress run 1. No DATA arrived late in the bursty loss runs, so this case only appears in the stress capture. ![Late DATA_ACK](../evidence/phase2/SreenShots/data-ack-late.png)
 
 Wireshark display filter: `udp.port == 39555 && udp.payload[0:2] == 43:54`. The message type is byte 3 of the UDP payload, and the DATA attempt byte is the last byte of a 26-byte payload.
 
@@ -101,7 +108,9 @@ Wireshark display filter: `udp.port == 39555 && udp.payload[0:2] == 43:54`. The 
 
 - **Single machine.** All processes run on one host, so the clock differences are simulated with a fixed skew. Real clocks would also drift at different rates, and the skew stays constant here.
 - **Loopback netem.** netem on lo applies the impairment to both directions in the same way. Delay is therefore symmetric, which is the case where the offset formula has no bias. Asymmetric paths were not tested.
-- **Loss pattern.** TODO: state whether `seed` was used. Without it, each loss run sees a different pattern, which explains part of the variance between runs.
+- **Loss pattern.** netem used `seed 361` in every impaired scenario. The random sequence is therefore repeatable, but the packets that meet it differ between runs, which explains the variance between loss runs.
+- **Initial resend timeout.** The first resend timeout (100 ms) is almost equal to the RTT of the delay scenario (about 101 ms), so the first DATA copy times out just before its ACK arrives. Under Karn's rule an ACK for a resent command cannot update SRTT, so the timeout never adapts and almost every command is sent twice (152 to 200 resends per run). A larger initial timeout, such as the 1 s in RFC 6298, or keeping the backed-off timeout for the next command, would avoid this.
+- **Confirmations are not resent.** A lost ACTION_CONFIRM shows as a missing confirmation even when the client executed the command, as in all 10 cases in the loss runs.
 - **Python scheduling.** The client busy-waits for the last 1.5 ms before a deadline, but the operating system can still delay a Python process. In the Phase 1 baseline on an unloaded machine this alone gave up to 4.7 ms of divergence.
 - **Filter warm-up.** The filter needs a few samples. Commands issued right after startup rely on the warm-up burst of 5 samples.
 
