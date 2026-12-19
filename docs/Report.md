@@ -18,7 +18,7 @@ In Phase 1, ChronoTick worked on one machine with no network impairment. A serve
 
 # 2. Implementation changes
 
-**Protocol version 2 (Sarah).** The 16-byte header did not change. The version byte is now 2, DATA has an extra attempt byte, and there are three new message types: SYNC_REQ, SYNC_RESP and DATA_ACK. DATA_ACK carries a status code (accepted, duplicate or late). The full format is in section 3 of the Mini-RFC.
+**Protocol version 2 (Sarah).** The 16-byte header did not change. The version byte is now 2, DATA has an extra attempt byte, and there are three new message types: SYNC_REQ, SYNC_RESP and DATA_ACK. DATA_ACK carries a status code (accepted, duplicate or late). Running `python3 protocol.py` runs a self-test that encodes and decodes one packet of every type. The full format is in section 3 of the Mini-RFC.
 
 **Client (Sarah).** The client was rewritten around one `select()` loop, so it can answer packets and send sync requests while it is waiting for a command to become due. It retries INIT every 500 ms, sends a burst of 5 sync requests at startup and then one every second, and keeps the last 8 samples. The offset it uses is the average of the 4 samples with the lowest RTT. For every DATA copy it sends DATA_ACK: duplicates are ignored, and a command that arrives after its local deadline is dropped and logged as a deadline miss instead of being executed late. The `--skew-ms` option adds a fixed offset to the client clock for testing.
 
