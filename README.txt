@@ -21,7 +21,8 @@ for netem. Run them from the repository root.
 
 Environment used for the evidence
 
-    TODO (Shahd): OS, kernel (uname -r), Python version, tc -V
+    Ubuntu 26.04.1 LTS on WSL2, kernel 6.18.58.1-microsoft-standard-WSL2
+    Python 3.14.4, tc from iproute2-6.19.0 (libbpf 1.6.3), tcpdump 4.99.6
 
 Run one exchange
 
@@ -42,12 +43,16 @@ New options in Phase 2
     server.py --confirm-wait-ms N
                                  Wait after the target for confirmations
                                  (default 300).
-
-    TODO: check the option names and defaults against the merged code.
+    server.py --gap-ms N         Pause between commands (default 200).
+    server.py --max-attempts N   DATA attempts per client (default 5).
 
 Run all experiments (Linux)
 
     ./run_experiments.sh
+
+Add --with-stress to also run the stress scenario (300 ms lead), or
+--quick for a 5-command smoke test. Results are written to
+results/<timestamp>/ and are copied to evidence/phase2/ afterwards.
 
 This applies each netem scenario to lo, runs experiment.py 5 times with
 50 commands and a 350 ms lead, captures runs 1 and 2 on UDP port 39555,
@@ -58,20 +63,21 @@ and clears netem at the end, also on errors. Clients use clock skews of
     python3 experiment.py --scenario jitter --runs 5 --commands 50 --lead-ms 350 --out results/jitter
     ./netem/clear.sh
 
-    TODO (Shahd): check these commands against experiment.py.
-
 netem commands
 
     baseline   none
-    delay      sudo tc qdisc add dev lo root netem delay 50ms
-    jitter     sudo tc qdisc add dev lo root netem delay 40ms 20ms
-    loss       sudo tc qdisc add dev lo root netem loss 5% 10%
+    delay      sudo tc qdisc add dev lo root netem delay 50ms seed 361
+    jitter     sudo tc qdisc add dev lo root netem delay 40ms 20ms seed 361
+    loss       sudo tc qdisc add dev lo root netem loss 5% 10% seed 361
+    stress     sudo tc qdisc add dev lo root netem delay 150ms 100ms loss 5% 10% seed 361
     clear      sudo tc qdisc del dev lo root
 
 "loss 5% 10%" is 5% loss with 10% correlation, which gives bursts. On lo
 the delay applies to each direction, so the RTT is about twice the delay.
 
-    TODO (Shahd): seed used or not.
+netem/apply.sh adds seed 361 so the random pattern is repeatable, and
+says so if the installed tc has no seed option. The evidence was
+recorded with seed 361.
 
 Analyse the results
 
@@ -86,6 +92,7 @@ Included evidence
     evidence/phase2/<scenario>/        Phase 2 runs: logs, CSVs, summary.csv
     evidence/phase2/<scenario>/*.pcap  Captures of runs 1 and 2
     evidence/phase2/plots/             Plots produced by analyze.py
+    evidence/phase2/SreenShots/        Wireshark screenshots used in the report
     evidence/baseline/, evidence/captures/, evidence/screenshots/
                                        Phase 1 baseline evidence
 
