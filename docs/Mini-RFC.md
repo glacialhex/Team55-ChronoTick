@@ -181,7 +181,7 @@ The client uses one select() loop with a timeout of at most 50 ms, so it can ans
 
 All experiments run on Linux loopback (lo) with netem. The environment is recorded in the README and in `environment.json` for each scenario.
 
-> TODO (Shahd): OS and version, kernel (`uname -r`), Python version, `tc -V` output, and whether `seed` is supported by netem.
+The runs were made on 19 December 2026 on Ubuntu 26.04.1 LTS under WSL2, kernel 6.18.58.1-microsoft-standard-WSL2, with Python 3.14.4, tc from iproute2-6.19.0 (libbpf 1.6.3) and tcpdump 4.99.6. This netem version accepts the `seed` option, and `seed 361` was used in every impaired scenario.
 
 ## 6.2 Scenarios
 
@@ -190,13 +190,14 @@ Each scenario is applied to lo before the runs and cleared afterwards by `netem/
 | Scenario | netem command | Acceptance criterion |
 |---|---|---|
 | Baseline | none (`tc qdisc del dev lo root`) | All clients execute within 5 ms of each other. |
-| Symmetric delay | `tc qdisc add dev lo root netem delay 50ms` | The RTT correctly offsets the delay. Divergence within 15 ms. |
-| High jitter | `tc qdisc add dev lo root netem delay 40ms 20ms` | The rolling filtered offset is used. Divergence within 25 ms. |
-| Bursty loss | `tc qdisc add dev lo root netem loss 5% 10%` | Late packets are identified and dropped. The run does not crash. |
+| Symmetric delay | `tc qdisc add dev lo root netem delay 50ms seed 361` | The RTT correctly offsets the delay. Divergence within 15 ms. |
+| High jitter | `tc qdisc add dev lo root netem delay 40ms 20ms seed 361` | The rolling filtered offset is used. Divergence within 25 ms. |
+| Bursty loss | `tc qdisc add dev lo root netem loss 5% 10% seed 361` | Late packets are identified and dropped. The run does not crash. |
+| Stress (extra) | `tc qdisc add dev lo root netem delay 150ms 100ms loss 5% 10% seed 361`, 300 ms lead | Late packets are identified and dropped. The run does not crash. |
 
 The project description writes the loss scenario as "loss 5% burst 10%", which is not valid tc syntax. `loss 5% 10%` means 5% loss with 10% correlation between successive losses, which produces bursts. 
 
-> TODO (Shahd): confirm the exact commands used, and add `seed 361` if supported, or state that the loss pattern is not seeded. If no deadline misses occur in the loss runs, the stress variant `delay 150ms 100ms loss 5% 10%` with a 300 ms lead is reported as an extra scenario.
+The commands above are the ones recorded in each scenario's `netem.txt`. No deadline miss occurred in the bursty loss runs, so the stress variant was run as an extra scenario to exercise the late-drop path.
 
 ## 6.3 Simulated clock skew
 
@@ -231,19 +232,17 @@ which writes `results_table.csv`, `results_table.md` and the plots in `evidence/
 
 # 7. Example Use Case Walkthrough
 
-> TODO (Yousef, after Shahd pushes evidence/phase2): trace one command from the jitter or loss run, taken from a real pcap and the matching JSONL logs. Fill in the real values below.
-
-The trace follows sequence N in scenario S, run R, for client C (skew K ms). Times are microseconds on the stated clock.
+The trace follows sequence 10 in the high jitter scenario, run 1, for client 1 (skew +40 ms, so the expected offset is -40,000 us). The values come from `evidence/phase2/jitter/run-01/` (server.jsonl, client-1.jsonl, executions.csv) and the matching frames in `run-01.pcap`. Times are microseconds on the stated clock.
 
 | Step | Packet or event | Clock | Time (us) | Notes |
 |---|---|---|---|---|
-| 1 | SYNC_REQ (t1) | client | | |
-| 2 | SYNC_RESP (t1, t2, t3) | server / client | | RTT and raw offset of this sample; filtered offset after it. |
-| 3 | DATA seq N, attempt 1 | server | | Deadline = send time + 350 ms. |
-| 4 | DATA received | client | | Local deadline = deadline - filtered offset. Arrival margin. |
-| 5 | DATA_ACK status 0 | client | | |
-| 6 | marker | client | | Local execution time. True server time = local - skew. |
-| 7 | ACTION_CONFIRM | client to server | | |
-| 8 | result | server | | Divergence for seq N over the four clients. |
+| 1 | SYNC_REQ (t1) | client | 35,335,256,540 | Last sync before the command. |
+| 2 | SYNC_RESP (t1, t2, t3) | server / client | t2 = 35,335,241,739, t3 = 35,335,241,907 | RTT 67,934 us, raw offset -48,768 us. Filtered offset after it: -35,870 us (8 samples). |
+| 3 | DATA seq 10, attempt 1 | server | 35,336,075,087 | Deadline 35,336,424,800, set 350 ms after the command was scheduled. Frame 226. |
+| 4 | DATA received | client | 35,336,159,176 | Local deadline = 35,336,424,800 - (-35,870) = 35,336,460,670. Arrival margin 301,494 us. |
+| 5 | DATA_ACK status 0 | client | 35,336,159,207 | Frame 230. No resend was needed. |
+| 6 | marker | client | 35,336,460,861 | 191 us after the local deadline. True server time = 35,336,460,861 - 40,000 = 35,336,420,861. |
+| 7 | ACTION_CONFIRM | client to server | 35,336,460,861 | Local deadline 35,336,460,670, margin 301,494 us. Frame 241. Server estimate of execution: 35,336,424,991. |
+| 8 | result | server | target 35,336,424,800 | Server-estimated divergence 248 us. True divergence 5,154 us (true errors -3.94, +0.97, -0.73 and -4.19 ms for clients 1 to 4). |
 
-> TODO: two or three sentences explaining the trace: how close the filtered offset was to minus the skew, how much margin the client had, and how far the marker was from the target.
+The filtered offset was -35.87 ms against the expected -40 ms, an error of 4.13 ms, while the raw sample of the last exchange was 8.77 ms off, so the filter halved the error. The client had 301.5 ms of the 350 ms lead left when DATA arrived and executed 0.19 ms after its local deadline, but because of the offset error the marker was 3.94 ms early on the true clock. The server's own estimate (248 us) cannot see offset errors, which is why the experiments compute divergence from the true execution times.
