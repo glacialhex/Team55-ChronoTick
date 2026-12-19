@@ -8,7 +8,7 @@ import time
 
 
 MAGIC = b"CT"
-VERSION = 1
+VERSION = 2
 MAX_PACKET = 256
 DEFAULT_PORT = 39555
 MIN_LEAD_US = 300_000
@@ -19,7 +19,11 @@ MARKER = 1
 HEADER = struct.Struct("!2sBBIQ")
 INIT_BODY = struct.Struct("!HI")
 INIT_ACK_BODY = struct.Struct("!QQ")
-DATA_BODY = struct.Struct("!BQ")
+DATA_BODY = struct.Struct("!BQB")
+SYNC_REQ_BODY = struct.Struct("!H")
+SYNC_RESP_BODY = INIT_ACK_BODY
+DATA_ACK_BODY = struct.Struct("!QB")
+ACK_ACCEPTED, ACK_DUPLICATE, ACK_LATE = 0, 1, 2
 CONFIRM_BODY = struct.Struct("!QI")
 
 
@@ -28,6 +32,9 @@ class Kind(IntEnum):
     INIT_ACK = 2
     DATA = 3
     ACTION_CONFIRM = 4
+    SYNC_REQ = 5
+    SYNC_RESP = 6
+    DATA_ACK = 7
 
 
 BODY_FORMAT = {
@@ -35,6 +42,9 @@ BODY_FORMAT = {
     Kind.INIT_ACK: INIT_ACK_BODY,
     Kind.DATA: DATA_BODY,
     Kind.ACTION_CONFIRM: CONFIRM_BODY,
+    Kind.SYNC_REQ: SYNC_REQ_BODY,
+    Kind.SYNC_RESP: SYNC_RESP_BODY,
+    Kind.DATA_ACK: DATA_ACK_BODY,
 }
 
 

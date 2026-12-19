@@ -1,0 +1,7 @@
+date: 2026-12-19T00:52:55+03:00
+os: Ubuntu 26.04.1 LTS
+kernel: 6.18.58.1-microsoft-standard-WSL2
+Python 3.14.4
+tc utility, iproute2-6.19.0, libbpf 1.6.3
+tcpdump version 4.99.6
+commands per run: 50

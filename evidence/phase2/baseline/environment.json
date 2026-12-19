@@ -1,0 +1,21 @@
+{
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "architecture": "x86_64",
+    "python": "3.14.4",
+    "tc": "tc utility, iproute2-6.19.0, libbpf 1.6.3",
+    "tcpdump": [
+        "tcpdump version 4.99.6"
+    ],
+    "netem": [
+        "qdisc noqueue 0: root refcnt 2"
+    ],
+    "transport": "IPv4 UDP loopback",
+    "skews_ms": {
+        "1": 40,
+        "2": -25,
+        "3": 10,
+        "4": -60
+    },
+    "scenario": "baseline"
+}
