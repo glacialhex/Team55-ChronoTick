@@ -1,4 +1,4 @@
-"""Wire format and packet logging for ChronoTick/1."""
+"""Wire format and packet logging for ChronoTick/2."""
 
 from dataclasses import dataclass
 from enum import IntEnum
@@ -20,11 +20,12 @@ HEADER = struct.Struct("!2sBBIQ")
 INIT_BODY = struct.Struct("!HI")
 INIT_ACK_BODY = struct.Struct("!QQ")
 DATA_BODY = struct.Struct("!BQB")
+CONFIRM_BODY = struct.Struct("!QI")
 SYNC_REQ_BODY = struct.Struct("!H")
 SYNC_RESP_BODY = INIT_ACK_BODY
 DATA_ACK_BODY = struct.Struct("!QB")
+
 ACK_ACCEPTED, ACK_DUPLICATE, ACK_LATE = 0, 1, 2
-CONFIRM_BODY = struct.Struct("!QI")
 
 
 class Kind(IntEnum):
@@ -101,3 +102,26 @@ def receive(sock):
     emit("recv", received_us, kind=packet.kind.name, seq=packet.seq, peer=list(peer),
          bytes=len(raw), header_us=packet.timestamp_us, body=packet.body)
     return packet, peer, received_us
+
+
+def _self_test():
+    """Check that every packet type can be encoded and decoded unchanged."""
+    examples = {
+        Kind.INIT: (1, 1_000_000),
+        Kind.INIT_ACK: (100, 200),
+        Kind.DATA: (MARKER, 500_000, 1),
+        Kind.ACTION_CONFIRM: (500_000, 10_000),
+        Kind.SYNC_REQ: (1,),
+        Kind.SYNC_RESP: (100, 200),
+        Kind.DATA_ACK: (300_000, ACK_ACCEPTED),
+    }
+    for kind, body in examples.items():
+        raw = encode(kind, 7, 123_456, *body)
+        decoded = decode(raw)
+        expected = Packet(kind, 7, 123_456, body)
+        assert decoded == expected, (kind, decoded, expected)
+    print("protocol.py self-test passed: all 7 packet types")
+
+
+if __name__ == "__main__":
+    _self_test()
