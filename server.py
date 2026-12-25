@@ -20,6 +20,7 @@ INITIAL_RTO_US = 100_000   # used before the first RTT sample
 MIN_RTO_US = 20_000
 MAX_RTO_US = 1_000_000     # resends still stop at the deadline
 MAX_BACKOFF_US = 1_000_000 # upper limit after doubling
+RTO_GRANULARITY_US = 10_000
 LAST_CHANCE_GUARD_US = 20_000
 REGISTER_POLL_US = 50_000
 NEVER = float("inf")
@@ -47,7 +48,8 @@ class Client:
         if self.srtt_us is None:
             rto = INITIAL_RTO_US
         else:
-            rto = int(min(max(self.srtt_us + 4 * self.rttvar_us, MIN_RTO_US), MAX_RTO_US))
+            rto = self.srtt_us + max(4 * self.rttvar_us, RTO_GRANULARITY_US)
+            rto = int(min(max(rto, MIN_RTO_US), MAX_RTO_US))
         # After a resend, the next command starts with the backed-off value, so the
         # first copy can be acknowledged and give an RTT sample (Karn's algorithm).
         return max(rto, self.backoff_us)
