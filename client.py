@@ -14,12 +14,20 @@ from protocol import (
 
 
 SKEW_US = 0
+DRIFT_PPM = 0
+START_US = now_us()
 SPIN_US = 20_000 if sys.platform == "win32" else 1_500
 
 
 def local_now():
     """Return this client's simulated monotonic clock."""
-    return now_us() + SKEW_US
+    now = now_us()
+    return now + SKEW_US + (now - START_US) * DRIFT_PPM // 1_000_000
+
+
+def expected_offset():
+    """True server minus client offset, logged for the evaluation only."""
+    return now_us() - local_now()
 
 
 def calculate_rtt_offset(t1, t2, t3, t4):
@@ -57,7 +65,8 @@ def sync(sock, server, client_id, horizon_us):
             sock.settimeout(None)
             samples = collections.deque([(rtt_us, offset_us)], maxlen=8)
             emit("sync", client_id=client_id, rtt_us=rtt_us,
-                 raw_offset_us=offset_us, offset_us=offset_us, samples=len(samples))
+                 raw_offset_us=offset_us, offset_us=offset_us, samples=len(samples),
+                 expected_offset_us=expected_offset())
             return samples
     sock.settimeout(None)
     raise TimeoutError("INIT failed after 10 attempts")
@@ -82,7 +91,8 @@ def accept_sync_response(packet, received_us, outstanding, samples, client_id):
     samples.append((rtt_us, raw_offset))
     offset = filtered_offset(samples)
     emit("sync", client_id=client_id, rtt_us=rtt_us,
-         raw_offset_us=raw_offset, offset_us=offset, samples=len(samples))
+         raw_offset_us=raw_offset, offset_us=offset, samples=len(samples),
+         expected_offset_us=expected_offset())
 
 
 def initial_sync_burst(sock, server, client_id, samples):
@@ -177,7 +187,8 @@ def execute(sock, server, client_id, horizon_us, samples, count):
                 actual_us = local_now()
                 emit("marker", actual_us, seq=seq, client_id=client_id,
                      local_due_us=local_due, lead_at_receive_us=margin,
-                     offset_used_us=filtered_offset(samples), skew_us=SKEW_US)
+                     offset_used_us=filtered_offset(samples), skew_us=SKEW_US,
+                     true_us=actual_us + expected_offset())
                 send(sock, server, Kind.ACTION_CONFIRM, seq, actual_us,
                      local_due, margin)
                 del pending[seq]
@@ -197,7 +208,7 @@ def execute(sock, server, client_id, horizon_us, samples, count):
 
 
 def main():
-    global SKEW_US
+    global SKEW_US, DRIFT_PPM
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
@@ -205,9 +216,11 @@ def main():
     parser.add_argument("--commands", type=int, default=1)
     parser.add_argument("--horizon-ms", type=int, default=DEFAULT_HORIZON_US // 1000)
     parser.add_argument("--skew-ms", type=int, default=0)
+    parser.add_argument("--drift-ppm", type=int, default=0)
     args = parser.parse_args()
     horizon_us = args.horizon_ms * 1000
     SKEW_US = args.skew_ms * 1000
+    DRIFT_PPM = args.drift_ppm
     if not (1 <= args.port <= 65535 and 1 <= args.id <= 65535
             and 1 <= args.commands <= 0xFFFFFFFF
             and MIN_LEAD_US <= horizon_us <= MAX_LEAD_US):
