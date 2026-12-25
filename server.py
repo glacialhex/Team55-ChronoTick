@@ -20,6 +20,7 @@ INITIAL_RTO_US = 100_000   # used before the first RTT sample
 MIN_RTO_US = 20_000
 MAX_RTO_US = 1_000_000     # resends still stop at the deadline
 MAX_BACKOFF_US = 1_000_000 # upper limit after doubling
+LAST_CHANCE_GUARD_US = 20_000
 REGISTER_POLL_US = 50_000
 NEVER = float("inf")
 
@@ -51,19 +52,31 @@ class Client:
         # first copy can be acknowledged and give an RTT sample (Karn's algorithm).
         return max(rto, self.backoff_us)
 
+    def last_chance_us(self, target_us):
+        """Latest send time that should still reach the client before the deadline."""
+        if self.srtt_us is None:
+            return NEVER
+        return target_us - int(self.srtt_us / 2) - LAST_CHANCE_GUARD_US
+
 
 @dataclass
 class Delivery:
     """Progress of one command towards one client."""
     rto_us: int
+    last_chance_us: int
     attempts: int = 0
     first_send_us: int = 0
     last_send_us: int = 0
     acked: bool = False
     error_us: int = None
 
-    def resend_at_us(self):
+    def rto_expiry_us(self):
         return self.last_send_us + self.rto_us
+
+    def resend_at_us(self):
+        if self.last_send_us < self.last_chance_us:
+            return min(self.rto_expiry_us(), self.last_chance_us)
+        return self.rto_expiry_us()
 
 
 @dataclass
@@ -211,14 +224,16 @@ class Coordinator:
             if not self.needs_resend(delivery) or current_us < delivery.resend_at_us():
                 continue
             used_rto_us = delivery.rto_us
-            delivery.rto_us = min(delivery.rto_us * 2, MAX_BACKOFF_US)
             client = self.clients[peer]
-            client.backoff_us = max(client.backoff_us, delivery.rto_us)
+            last_chance = current_us < delivery.rto_expiry_us()
+            if not last_chance:
+                delivery.rto_us = min(delivery.rto_us * 2, MAX_BACKOFF_US)
+                client.backoff_us = max(client.backoff_us, delivery.rto_us)
             self.send_data(peer, delivery)
             command.resends += 1
             self.total_resends += 1
             emit("data_resend", seq=command.seq, client_id=self.clients[peer].client_id,
-                 attempt=delivery.attempts, rto_us=used_rto_us)
+                 attempt=delivery.attempts, rto_us=used_rto_us, last_chance=last_chance)
 
     # ----- run phases -------------------------------------------------------
 
@@ -231,8 +246,10 @@ class Coordinator:
 
     def coordinate(self, seq, confirm_wait_us):
         """Run one command. Returns True if any confirmation is missing."""
-        deliveries = {peer: Delivery(client.rto_us()) for peer, client in self.clients.items()}
-        self.command = Command(seq, now_us() + self.lead_us, deliveries)
+        target_us = now_us() + self.lead_us
+        deliveries = {peer: Delivery(client.rto_us(), client.last_chance_us(target_us))
+                      for peer, client in self.clients.items()}
+        self.command = Command(seq, target_us, deliveries)
         for peer, delivery in deliveries.items():
             self.send_data(peer, delivery)
         self.poll(self.command.target_us + confirm_wait_us)
