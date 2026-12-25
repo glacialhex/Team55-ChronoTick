@@ -1,0 +1,20 @@
+{
+    "scenario": "delay",
+    "run": 4,
+    "udp_port": 59135,
+    "clients": 4,
+    "commands": 50,
+    "lead_ms": 350,
+    "deadline_miss_count": 0,
+    "duplicate_count": 200,
+    "resends": 200,
+    "missing_confirmations": 0,
+    "min_divergence_ms": 0.004,
+    "median_divergence_ms": 0.0715,
+    "max_divergence_ms": 0.212,
+    "max_abs_target_error_ms": 0.209,
+    "mean_abs_offset_error_ms": 0.03660204081632653,
+    "rtt_variance_ms2": 0.006698416987713506,
+    "passed": true,
+    "notes": ""
+}
