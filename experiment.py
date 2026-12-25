@@ -75,7 +75,7 @@ def clock_args(client_id, scenario, phase1):
     return ["--skew-ms", SKEWS_MS[client_id], "--drift-ppm", drift_ppm]
 
 
-def run_processes(folder, scenario, commands, lead_ms, port, phase1):
+def run_processes(folder, scenario, commands, lead_ms, port, phase1, last_chance):
     """Start the server and the four clients. Never raises on a failing client: under loss a
     client may time out, and that is a result, not a bug. Returns (port, notes)."""
     notes = []
@@ -93,7 +93,8 @@ def run_processes(folder, scenario, commands, lead_ms, port, phase1):
 
         try:
             server = start("server.py", "server.jsonl", "--clients", CLIENT_COUNT,
-                           "--commands", commands, "--lead-ms", lead_ms, "--port", port)
+                           "--commands", commands, "--lead-ms", lead_ms, "--port", port,
+                           *([] if last_chance else ["--no-last-chance"]))
             server_port = wait_for_listener(folder / "server.jsonl", server)
             clients = []
             for client_id in range(1, CLIENT_COUNT + 1):
@@ -139,9 +140,11 @@ def variance(values):
     return statistics.pvariance(values) if len(values) > 1 else 0.0
 
 
-def measure(scenario, folder, run_number, commands, lead_ms, port, phase1=False):
+def measure(scenario, folder, run_number, commands, lead_ms, port, phase1=False,
+            last_chance=True):
     folder.mkdir(parents=True, exist_ok=True)
-    actual_port, notes = run_processes(folder, scenario, commands, lead_ms, port, phase1)
+    actual_port, notes = run_processes(folder, scenario, commands, lead_ms, port, phase1,
+                                        last_chance)
     server_log = read_log(folder / "server.jsonl")
     results = {e["seq"]: e for e in server_log if e["event"] == "result"}
     server_summary = next((e for e in server_log if e["event"] == "summary"), None)
@@ -319,6 +322,8 @@ def main():
     parser.add_argument("--port", type=int, default=0, help="0 selects a free UDP port")
     parser.add_argument("--phase1", action="store_true",
                         help="run the Phase 1 code in phase1/ instead, without skew or drift")
+    parser.add_argument("--no-last-chance", action="store_true",
+                        help="switch off the last-chance resend, for comparison")
     parser.add_argument("--out", type=Path, required=True, help="scenario folder, e.g. results/jitter")
     args = parser.parse_args()
     if not (args.runs >= 1 and 1 <= args.commands <= 0xFFFFFFFF and 0 <= args.port <= 65535
@@ -331,7 +336,7 @@ def main():
         write_environment(args.out, args.scenario, args.phase1)
         for number in run_numbers:
             measure(args.scenario, args.out / f"run-{number:02d}", number, args.commands,
-                    args.lead_ms, args.port, args.phase1)
+                    args.lead_ms, args.port, args.phase1, not args.no_last_chance)
         rebuild_summary(args.out)
     except (RuntimeError, OSError) as exc:
         print(f"Experiment error: {exc}", file=sys.stderr)

@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Run every ChronoTick scenario 5 times (50 commands each) on Linux with netem.
 # Runs 1 and 2 of each scenario are captured with tcpdump (UDP port 39555).
-# Usage: ./run_experiments.sh [--quick] [--with-stress] [--phase3] [--phase1] [--sweep]
+# Usage: ./run_experiments.sh [--quick] [--with-stress] [--phase3] [--phase1] [--sweep] [--no-last-chance]
 #   --quick        5 commands per run (smoke test, a few minutes)
 #   --with-stress  also run the extra scenario: delay 150ms 100ms loss 5% 10%, 300 ms lead
 #   --phase3       stress plus the asymmetric delay and clock drift scenarios
 #   --phase1       only the Phase 1 code, under every netem scenario, into <results>/phase1/
+#   --no-last-chance  only the stress scenario without the last-chance resend, into
+#                     <results>/no-last-chance/
 #   --sweep        only the jitter sweep (40 ms delay, 0 to 40 ms jitter), into <results>/sweep/
 # Results go to results/<timestamp>-seed<seed>/<scenario>/ ; set OUT to choose another folder.
 set -euo pipefail
@@ -21,6 +23,7 @@ for arg in "$@"; do
         --with-stress) SCENARIOS="$SCENARIOS stress" ;;
         --phase3) SCENARIOS="$SCENARIOS stress asymmetric drift" ;;
         --phase1) MODE=phase1; SCENARIOS="baseline delay jitter loss stress asymmetric" ;;
+        --no-last-chance) MODE=no-last-chance; SCENARIOS="stress" ;;
         --sweep) MODE=sweep; SCENARIOS="sweep-00 sweep-05 sweep-10 sweep-20 sweep-30 sweep-40" ;;
         *) echo "unknown option $arg" >&2; exit 2 ;;
     esac
@@ -43,6 +46,8 @@ for S in $SCENARIOS; do
     case "$MODE" in
         current) ./run_experiment.sh "$S" "$RUNS" "$COMMANDS" "$OUT/$S" ;;
         phase1)  CAPTURED=0 ./run_experiment.sh "$S" "$RUNS" "$COMMANDS" "$OUT/phase1/$S" --phase1 ;;
+        no-last-chance)
+                 ./run_experiment.sh "$S" "$RUNS" "$COMMANDS" "$OUT/no-last-chance/$S" --no-last-chance ;;
         sweep)   CAPTURED=0 ./run_experiment.sh "$S" "$RUNS" "$COMMANDS" "$OUT/sweep/$S" ;;
     esac
 done

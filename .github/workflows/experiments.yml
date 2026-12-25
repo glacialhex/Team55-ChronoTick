@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-26.04]
-        mode: ["--phase3", "--phase1", "--sweep"]
+        mode: ["--phase3", "--phase1", "--sweep", "--no-last-chance"]
     steps:
       - uses: actions/checkout@v5
       - name: Install tools and netem

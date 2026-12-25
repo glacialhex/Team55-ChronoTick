@@ -90,11 +90,12 @@ class Command:
 
 
 class Coordinator:
-    def __init__(self, sock, expected_clients, lead_us, max_attempts):
+    def __init__(self, sock, expected_clients, lead_us, max_attempts, last_chance=True):
         self.sock = sock
         self.expected_clients = expected_clients
         self.lead_us = lead_us
         self.max_attempts = max_attempts
+        self.last_chance = last_chance
         self.clients = {}          # peer -> Client
         self.command = None        # the one outstanding Command, if any
         self.total_resends = 0
@@ -249,8 +250,10 @@ class Coordinator:
     def coordinate(self, seq, confirm_wait_us):
         """Run one command. Returns True if any confirmation is missing."""
         target_us = now_us() + self.lead_us
-        deliveries = {peer: Delivery(client.rto_us(), client.last_chance_us(target_us))
-                      for peer, client in self.clients.items()}
+        deliveries = {}
+        for peer, client in self.clients.items():
+            last_chance_us = client.last_chance_us(target_us) if self.last_chance else NEVER
+            deliveries[peer] = Delivery(client.rto_us(), last_chance_us)
         self.command = Command(seq, target_us, deliveries)
         for peer, delivery in deliveries.items():
             self.send_data(peer, delivery)
@@ -287,6 +290,8 @@ def parse_args():
     parser.add_argument("--gap-ms", type=int, default=200,
                         help="pause between commands; sync requests are still answered")
     parser.add_argument("--max-attempts", type=int, default=5)
+    parser.add_argument("--no-last-chance", action="store_true",
+                        help="only resend after a timeout (for comparison)")
     parser.add_argument("--linger-ms", type=int, default=1000,
                         help="keep answering late packets before exiting")
     args = parser.parse_args()
@@ -301,7 +306,8 @@ def parse_args():
 
 
 def run(sock, args):
-    server = Coordinator(sock, args.clients, args.lead_ms * 1000, args.max_attempts)
+    server = Coordinator(sock, args.clients, args.lead_ms * 1000, args.max_attempts,
+                         not args.no_last_chance)
     server.register(args.startup_timeout)
     server.poll(now_us() + args.warmup_ms * 1000)
     incomplete = 0
