@@ -14,6 +14,7 @@ from protocol import (
 
 
 SKEW_US = 0
+SPIN_US = 20_000 if sys.platform == "win32" else 1_500
 
 
 def local_now():
@@ -123,7 +124,7 @@ def execute(sock, server, client_id, horizon_us, samples, count):
         next_due = min((item[0] for item in pending.values()), default=None)
         timeout = max(0.0, next_sync - now_mono)
         if next_due is not None:
-            timeout = min(timeout, max(0.0, (next_due - now_clock) / 1_000_000))
+            timeout = min(timeout, max(0.0, (next_due - SPIN_US - now_clock) / 1_000_000))
         timeout = min(timeout, 0.05)
 
         readable, _, _ = select.select([sock], [], [], timeout)
@@ -167,10 +168,10 @@ def execute(sock, server, client_id, horizon_us, samples, count):
                             send(sock, server, Kind.DATA_ACK, seq, local_now(),
                                  local_now(), ACK_ACCEPTED)
 
-        # Execute commands once they are within 1.5 ms of their local due time.
+        # Execute commands once they are within SPIN_US of their local due time.
         for seq, (local_due, margin) in list(pending.items()):
             remaining = local_due - local_now()
-            if remaining <= 1500:
+            if remaining <= SPIN_US:
                 while local_now() < local_due:
                     pass
                 actual_us = local_now()
