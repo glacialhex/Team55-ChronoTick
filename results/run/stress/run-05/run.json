@@ -1,0 +1,21 @@
+{
+    "scenario": "stress",
+    "run": 5,
+    "udp_port": 39555,
+    "clients": 4,
+    "commands": 50,
+    "completed_commands": 50,
+    "lead_ms": 300,
+    "deadline_miss_count": 0,
+    "duplicate_count": 185,
+    "resends": 188,
+    "missing_confirmations": 3,
+    "min_divergence_ms": 13.468,
+    "median_divergence_ms": 34.477000000000004,
+    "max_divergence_ms": 66.282,
+    "max_abs_target_error_ms": 45.336,
+    "mean_abs_offset_error_ms": 13.916505952380952,
+    "rtt_variance_ms2": 6491.084036083298,
+    "passed": true,
+    "notes": ""
+}
