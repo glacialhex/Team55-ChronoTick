@@ -1,7 +1,7 @@
-"""Build the Milestone 2 results table and plots from the experiment evidence.
+"""Build the results table and plots from the experiment evidence.
 
 Usage:
-    python3 analyze.py evidence/phase2
+    python3 analyze.py evidence/phase3
 
 Expected layout (written by experiment.py):
     <root>/<scenario>/summary.csv          one row per run (optional)
@@ -30,13 +30,14 @@ import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
 
-SCENARIO_ORDER = ["baseline", "delay", "jitter", "loss"]
-DIVERGENCE_LIMIT_MS = {"baseline": 5.0, "delay": 15.0, "jitter": 25.0}
+SCENARIO_ORDER = ["baseline", "delay", "jitter", "loss", "stress", "asymmetric", "drift"]
+DIVERGENCE_LIMIT_MS = {"baseline": 5.0, "delay": 15.0, "jitter": 25.0, "drift": 5.0}
 
 # Metric column -> label used in the table.
 METRICS = [
     ("median_divergence_ms", "Median divergence per run (ms)"),
     ("max_divergence_ms", "Max divergence per run (ms)"),
+    ("max_abs_target_error_ms", "Max error against the target (ms)"),
     ("mean_abs_offset_error_ms", "Mean absolute offset error (ms)"),
     ("deadline_miss_count", "Deadline misses"),
     ("resends", "DATA resends"),
@@ -103,6 +104,8 @@ def summarise_run(scenario, run_folder, summary_row):
         row["median_divergence_ms"] = divergence.median() if len(divergence) else float("nan")
         row["max_divergence_ms"] = divergence.max() if len(divergence) else float("nan")
         row["resends"] = int(commands["resends"].sum()) if "resends" in commands else 0
+        if "max_abs_target_error_ms" in commands:
+            row["max_abs_target_error_ms"] = commands["max_abs_target_error_ms"].max()
         if "clients_confirmed" in commands:
             confirmed = commands["clients_confirmed"]
         else:
@@ -303,7 +306,7 @@ def save(fig, path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("root", type=Path, nargs="?", default=Path("evidence/phase2"))
+    parser.add_argument("root", type=Path, nargs="?", default=Path("evidence/phase3"))
     parser.add_argument("--offset-scenario", default="jitter",
                         help="scenario used for the raw vs filtered offset plot")
     parser.add_argument("--offset-client", type=int, default=1)
