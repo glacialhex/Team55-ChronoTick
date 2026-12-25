@@ -1,0 +1,24 @@
+{
+    "os": "Linux-7.0.0-1021-aws-x86_64-with-glibc2.43",
+    "kernel": "7.0.0-1021-aws",
+    "architecture": "x86_64",
+    "python": "3.14.4",
+    "tc": "tc utility, iproute2-6.19.0, libbpf 1.6.3",
+    "tcpdump": [
+        "tcpdump version 4.99.6"
+    ],
+    "netem": [
+        "qdisc netem 8004: root refcnt 2 limit 1000 delay 40ms  20ms seed 361"
+    ],
+    "transport": "IPv4 UDP loopback",
+    "scenario": "sweep-20",
+    "code": "current",
+    "seed": "361",
+    "skews_ms": {
+        "1": 40,
+        "2": -25,
+        "3": 10,
+        "4": -60
+    },
+    "drifts_ppm": {}
+}
