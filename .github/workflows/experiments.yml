@@ -9,6 +9,9 @@ on:
   push:
     branches: ["experiments/**"]
 
+permissions:
+  contents: write
+
 jobs:
   netem:
     runs-on: ${{ matrix.os }}
@@ -17,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-26.04]
-        mode: ["--phase3", "--phase1", "--sweep", "--no-last-chance"]
+        mode: ["burst"]
     steps:
       - uses: actions/checkout@v5
       - name: Install tools and netem
@@ -31,11 +34,20 @@ jobs:
           python3 -m pip install --quiet --break-system-packages -r requirements.txt
       - name: Run the experiments
         run: |
-          EXTRA="${{ inputs.options }}"
-          if [ "$GITHUB_REF_NAME" = experiments/quick ]; then EXTRA=--quick; fi
-          OUT=results/run ./run_experiments.sh ${{ matrix.mode }} $EXTRA
+          ./run_experiment.sh burst 5 50 results/run/burst
+          CAPTURED=0 ./run_experiment.sh burst 5 50 results/run/phase1/burst --phase1
       - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: results${{ matrix.mode }}
           path: results/run
+      - name: Store the results on a branch
+        if: always()
+        run: |
+          git config user.name "$(git log -1 --format=%an)"
+          git config user.email "$(git log -1 --format=%ae)"
+          git checkout --orphan "run-data-x"
+          git rm -rfq --cached .
+          git add -f results/run
+          git commit -qm "Raw results of one experiment run"
+          git push -f origin "HEAD:refs/heads/run-data/burst"
