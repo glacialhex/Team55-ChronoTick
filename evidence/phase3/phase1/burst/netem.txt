@@ -1,0 +1,2 @@
+netem: loss gemodel 1.32% 25% seed 361
+qdisc netem 8002: root refcnt 2 limit 1000 loss gemodel p 1.32% r 25% 1-h 100% 1-k 0% seed 361

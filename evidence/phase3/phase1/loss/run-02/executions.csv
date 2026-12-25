@@ -1,0 +1,4 @@
+seq,client_id,target_us,local_execution_us,skew_us,true_server_us,true_error_ms,lead_at_receive_us,arrival_us,expected_offset_us,offset_used_us,raw_offset_us,startup_offset_us
+1,1,,578456732,0,578456732,,349766,578106965,0,,158,158
+1,2,,578456831,0,578456831,,349770,578107060,0,,59,59
+1,4,,578456882,0,578456882,,349825,578107056,0,,8,8

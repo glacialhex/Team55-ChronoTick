@@ -1,0 +1,6 @@
+{"event":"send","at_us":606972903,"kind":"INIT","seq":0,"peer":["127.0.0.1",39555],"bytes":22,"header_us":606972864,"body":[1,1000000]}
+{"event":"recv","at_us":607225256,"kind":"INIT_ACK","seq":0,"peer":["127.0.0.1",39555],"bytes":32,"header_us":607074978,"body":[606972864,607074854]}
+{"event":"sync","at_us":607225395,"client_id":1,"rtt_us":252268,"offset_us":-24144}
+{"event":"recv","at_us":607344791,"kind":"DATA","seq":1,"peer":["127.0.0.1",39555],"bytes":25,"header_us":607184067,"body":[1,607484067]}
+{"event":"send","at_us":607508287,"kind":"ACTION_CONFIRM","seq":1,"peer":["127.0.0.1",39555],"bytes":28,"header_us":607508213,"body":[607508211,163420]}
+{"event":"marker","at_us":607508213,"seq":1,"client_id":1,"local_due_us":607508211,"lead_at_receive_us":163420}

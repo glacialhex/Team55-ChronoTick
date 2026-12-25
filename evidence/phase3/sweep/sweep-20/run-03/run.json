@@ -1,0 +1,21 @@
+{
+    "scenario": "sweep-20",
+    "run": 3,
+    "udp_port": 39555,
+    "clients": 4,
+    "commands": 50,
+    "completed_commands": 50,
+    "lead_ms": 350,
+    "deadline_miss_count": 0,
+    "duplicate_count": 1,
+    "resends": 1,
+    "missing_confirmations": 0,
+    "min_divergence_ms": 1.63,
+    "median_divergence_ms": 7.601,
+    "max_divergence_ms": 13.973,
+    "max_abs_target_error_ms": 10.304,
+    "mean_abs_offset_error_ms": 2.754770408163265,
+    "rtt_variance_ms2": 273.6660003029987,
+    "passed": true,
+    "notes": ""
+}

@@ -1,0 +1,6 @@
+scenario,run,udp_port,clients,commands,completed_commands,lead_ms,deadline_miss_count,duplicate_count,resends,missing_confirmations,min_divergence_ms,median_divergence_ms,max_divergence_ms,max_abs_target_error_ms,mean_abs_offset_error_ms,rtt_variance_ms2,passed,notes
+sweep-30,1,39555,4,50,50,350,0,2,2,0,3.106,11.3825,20.62,15.252,5.18894387755102,552.3833460546387,True,
+sweep-30,2,39555,4,50,50,350,0,3,3,0,3.551,15.521,26.349,16.417,5.768015306122449,625.8971029532487,True,
+sweep-30,3,39555,4,50,50,350,0,0,0,0,5.61,14.8585,26.053,16.134,5.807163265306122,653.0039470325646,True,
+sweep-30,4,39555,4,50,50,350,0,1,1,0,3.355,11.0425,25.3,16.48,5.405224489795918,600.9981958926229,True,
+sweep-30,5,39555,4,50,50,350,0,1,1,0,5.03,12.2365,24.421,14.142,5.059678571428571,573.7204434693878,True,

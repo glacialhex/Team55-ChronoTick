@@ -1,0 +1,10 @@
+date: 2026-12-25T22:29:43+00:00
+os: Ubuntu 26.04.1 LTS
+kernel: 7.0.0-1024-azure
+cpus: 4
+Python 3.14.4
+tc utility, iproute2-6.19.0, libbpf 1.6.3
+tcpdump version 4.99.6
+pandas 3.1.2 matplotlib 3.11.2
+seed: 361
+commands per run: 50

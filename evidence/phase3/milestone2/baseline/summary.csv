@@ -1,0 +1,6 @@
+scenario,run,udp_port,clients,commands,lead_ms,deadline_miss_count,duplicate_count,resends,missing_confirmations,min_divergence_ms,median_divergence_ms,max_divergence_ms,max_abs_target_error_ms,mean_abs_offset_error_ms,rtt_variance_ms2,passed,notes
+baseline,1,39555,4,50,350,0,0,0,0,0.0,0.049,0.1,0.112,0.03741326530612245,0.012618233938983757,True,
+baseline,2,39555,4,50,350,0,0,0,0,0.0,0.014,0.186,0.234,0.01716326530612245,0.008601322235526863,True,
+baseline,3,46809,4,50,350,0,0,0,0,0.002,0.037,0.185,0.291,0.02733673469387755,0.010733569033735943,True,
+baseline,4,60624,4,50,350,0,0,0,0,0.0,0.046,0.197,0.179,0.08202551020408164,0.01777007142857143,True,
+baseline,5,32967,4,50,350,0,0,0,0,0.0,0.0245,0.08,0.135,0.020673469387755102,0.010604118778633903,True,

@@ -1,0 +1,21 @@
+{
+    "scenario": "jitter",
+    "run": 2,
+    "udp_port": 39555,
+    "clients": 4,
+    "commands": 50,
+    "completed_commands": 50,
+    "lead_ms": 350,
+    "deadline_miss_count": 0,
+    "duplicate_count": 0,
+    "resends": 0,
+    "missing_confirmations": 0,
+    "min_divergence_ms": 17.974,
+    "median_divergence_ms": 17.99,
+    "max_divergence_ms": 17.99,
+    "max_abs_target_error_ms": 13.718,
+    "mean_abs_offset_error_ms": 9.1895,
+    "rtt_variance_ms2": 59.26057868750001,
+    "passed": true,
+    "notes": ""
+}

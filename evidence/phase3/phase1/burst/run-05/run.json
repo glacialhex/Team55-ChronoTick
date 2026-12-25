@@ -1,0 +1,21 @@
+{
+    "scenario": "burst",
+    "run": 5,
+    "udp_port": 39555,
+    "clients": 4,
+    "commands": 50,
+    "completed_commands": 17,
+    "lead_ms": 350,
+    "deadline_miss_count": 0,
+    "duplicate_count": 0,
+    "resends": 0,
+    "missing_confirmations": 136,
+    "min_divergence_ms": 0.186,
+    "median_divergence_ms": 0.187,
+    "max_divergence_ms": 0.206,
+    "max_abs_target_error_ms": 0.215,
+    "mean_abs_offset_error_ms": 0.12375,
+    "rtt_variance_ms2": 0.02944125,
+    "passed": false,
+    "notes": "server exited with an error; client 1 did not exit; client 2 did not exit; client 3 did not exit; client 4 did not exit; stopped after 17 complete commands"
+}
