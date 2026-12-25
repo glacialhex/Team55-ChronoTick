@@ -1,0 +1,21 @@
+{
+    "scenario": "asymmetric",
+    "run": 1,
+    "udp_port": 39555,
+    "clients": 4,
+    "commands": 50,
+    "completed_commands": 50,
+    "lead_ms": 350,
+    "deadline_miss_count": 0,
+    "duplicate_count": 0,
+    "resends": 0,
+    "missing_confirmations": 0,
+    "min_divergence_ms": 0.118,
+    "median_divergence_ms": 0.119,
+    "max_divergence_ms": 0.176,
+    "max_abs_target_error_ms": 10.053,
+    "mean_abs_offset_error_ms": 9.95175,
+    "rtt_variance_ms2": 0.008862187499999756,
+    "passed": true,
+    "notes": ""
+}

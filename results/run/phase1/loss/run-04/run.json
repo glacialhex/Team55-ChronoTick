@@ -1,0 +1,21 @@
+{
+    "scenario": "loss",
+    "run": 4,
+    "udp_port": 39555,
+    "clients": 4,
+    "commands": 50,
+    "completed_commands": 11,
+    "lead_ms": 350,
+    "deadline_miss_count": 0,
+    "duplicate_count": 0,
+    "resends": 0,
+    "missing_confirmations": 160,
+    "min_divergence_ms": 0.172,
+    "median_divergence_ms": 0.173,
+    "max_divergence_ms": 0.173,
+    "max_abs_target_error_ms": 0.188,
+    "mean_abs_offset_error_ms": 0.08675,
+    "rtt_variance_ms2": 0.0200211875,
+    "passed": false,
+    "notes": "server exited with an error; client 1 did not exit; client 2 did not exit; client 3 did not exit; client 4 did not exit; stopped after 11 complete commands"
+}

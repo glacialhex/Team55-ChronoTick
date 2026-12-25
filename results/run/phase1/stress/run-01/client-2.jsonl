@@ -1,0 +1,4 @@
+{"event":"send","at_us":606970330,"kind":"INIT","seq":0,"peer":["127.0.0.1",39555],"bytes":22,"header_us":606970264,"body":[2,1000000]}
+{"event":"recv","at_us":607249078,"kind":"DATA","seq":1,"peer":["127.0.0.1",39555],"bytes":25,"header_us":607184067,"body":[1,607484067]}
+{"event":"recv","at_us":607261903,"kind":"INIT_ACK","seq":0,"peer":["127.0.0.1",39555],"bytes":32,"header_us":607183986,"body":[606970264,607183942]}
+{"event":"sync","at_us":607261989,"client_id":2,"rtt_us":291595,"offset_us":67880}

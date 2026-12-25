@@ -1,0 +1,6 @@
+scenario,run,udp_port,clients,commands,completed_commands,lead_ms,deadline_miss_count,duplicate_count,resends,missing_confirmations,min_divergence_ms,median_divergence_ms,max_divergence_ms,max_abs_target_error_ms,mean_abs_offset_error_ms,rtt_variance_ms2,passed,notes
+jitter,1,39555,4,50,50,350,0,0,0,0,21.349,21.367,21.372,15.285,10.038499999999999,129.6192485,True,
+jitter,2,39555,4,50,50,350,0,0,0,0,17.974,17.99,17.99,13.718,9.1895,59.26057868750001,True,
+jitter,3,39555,4,50,50,350,0,0,0,0,16.187,16.194,16.21,14.125,9.548,43.47263918750004,True,
+jitter,4,39555,4,50,0,350,0,0,0,200,17.607,17.607,17.607,,8.2255,24.65361368749999,False,server exited with an error; client 1 did not exit; client 2 did not exit; client 3 did not exit; client 4 did not exit; stopped after 0 complete commands
+jitter,5,39555,4,50,50,350,0,0,0,0,19.774,19.783,19.797,13.774,5.21675,180.88906625,True,
