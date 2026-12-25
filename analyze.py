@@ -30,7 +30,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
 
-SCENARIO_ORDER = ["baseline", "delay", "jitter", "loss", "stress", "asymmetric", "drift"]
+SCENARIO_ORDER = ["baseline", "delay", "jitter", "loss", "burst", "stress", "asymmetric", "drift"]
 DIVERGENCE_LIMIT_MS = {"baseline": 5.0, "delay": 15.0, "jitter": 25.0, "drift": 5.0}
 
 # Metric column -> label used in the table.

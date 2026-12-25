@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: netem/apply.sh <baseline|delay|jitter|loss|stress|asymmetric|drift|sweep-NN>
+# Usage: netem/apply.sh <baseline|delay|jitter|loss|burst|stress|asymmetric|drift|sweep-NN>
 # Applies the netem profile of one scenario to the loopback interface (needs sudo).
 IF=${IF:-lo}
 SEED=${SEED:-361}
@@ -34,9 +34,10 @@ case "$1" in
     delay)    netem delay 50ms ;;
     jitter)   netem delay 40ms 20ms ;;
     loss)     netem loss 5% 10% ;;
+    burst)    netem loss gemodel 1.32% 25% ;;
     stress)   netem delay 150ms 100ms loss 5% 10% ;;
     asymmetric) asymmetric 20ms 40ms ;;
     sweep-*)  netem delay 40ms "${1#sweep-}ms" ;;
-    *) echo "usage: $0 baseline|delay|jitter|loss|stress|asymmetric|drift|sweep-NN" >&2; exit 2 ;;
+    *) echo "usage: $0 baseline|delay|jitter|loss|burst|stress|asymmetric|drift|sweep-NN" >&2; exit 2 ;;
 esac
 tc qdisc show dev "$IF"

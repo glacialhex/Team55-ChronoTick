@@ -4,7 +4,7 @@
 # Usage: ./run_experiments.sh [--quick] [--with-stress] [--phase3] [--phase1] [--sweep] [--no-last-chance]
 #   --quick        5 commands per run (smoke test, a few minutes)
 #   --with-stress  also run the extra scenario: delay 150ms 100ms loss 5% 10%, 300 ms lead
-#   --phase3       stress plus the asymmetric delay and clock drift scenarios
+#   --phase3       stress plus the long loss burst, asymmetric delay and clock drift scenarios
 #   --phase1       only the Phase 1 code, under every netem scenario, into <results>/phase1/
 #   --no-last-chance  only the stress scenario without the last-chance resend, into
 #                     <results>/no-last-chance/
@@ -21,8 +21,8 @@ for arg in "$@"; do
     case "$arg" in
         --quick) COMMANDS=5 ;;
         --with-stress) SCENARIOS="$SCENARIOS stress" ;;
-        --phase3) SCENARIOS="$SCENARIOS stress asymmetric drift" ;;
-        --phase1) MODE=phase1; SCENARIOS="baseline delay jitter loss stress asymmetric" ;;
+        --phase3) SCENARIOS="$SCENARIOS burst stress asymmetric drift" ;;
+        --phase1) MODE=phase1; SCENARIOS="baseline delay jitter loss burst stress asymmetric" ;;
         --no-last-chance) MODE=no-last-chance; SCENARIOS="stress" ;;
         --sweep) MODE=sweep; SCENARIOS="sweep-00 sweep-05 sweep-10 sweep-20 sweep-30 sweep-40" ;;
         *) echo "unknown option $arg" >&2; exit 2 ;;

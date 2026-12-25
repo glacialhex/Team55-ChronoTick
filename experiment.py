@@ -313,7 +313,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--scenario", required=True,
-                        help="baseline, delay, jitter, loss, stress, asymmetric, drift or sweep-NN "
+                        help="baseline, delay, jitter, loss, burst, stress, asymmetric, drift or sweep-NN "
                              "(a label; netem is set separately)")
     parser.add_argument("--runs", type=int, default=5, help="run numbers 1..RUNS")
     parser.add_argument("--run", type=int, help="run only this run number")

@@ -19,7 +19,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
 
-SCENARIOS = ["baseline", "delay", "jitter", "loss", "stress", "asymmetric", "drift"]
+SCENARIOS = ["baseline", "delay", "jitter", "loss", "burst", "stress", "asymmetric", "drift"]
 STRATEGIES = {
     "arrival": ("Act on arrival", "#666666", ":"),
     "startup": ("One sample at startup", "#f47230", "--"),
