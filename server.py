@@ -18,8 +18,8 @@ from protocol import (ACK_ACCEPTED, DEFAULT_PORT, Kind, MARKER, MAX_LEAD_US, MIN
 # Resend timer limits, in microseconds.
 INITIAL_RTO_US = 100_000   # used before the first RTT sample
 MIN_RTO_US = 20_000
-MAX_RTO_US = 200_000
-MAX_BACKOFF_US = 400_000   # upper limit after doubling
+MAX_RTO_US = 1_000_000     # resends still stop at the deadline
+MAX_BACKOFF_US = 1_000_000 # upper limit after doubling
 REGISTER_POLL_US = 50_000
 NEVER = float("inf")
 
@@ -31,8 +31,10 @@ class Client:
     horizon_us: int
     srtt_us: float = None
     rttvar_us: float = None
+    backoff_us: int = 0  # backed-off RTO kept until the next valid sample (Karn)
 
     def add_rtt_sample(self, rtt_us):
+        self.backoff_us = 0
         if self.srtt_us is None:
             self.srtt_us = rtt_us
             self.rttvar_us = rtt_us / 2
@@ -42,8 +44,12 @@ class Client:
 
     def rto_us(self):
         if self.srtt_us is None:
-            return INITIAL_RTO_US
-        return int(min(max(self.srtt_us + 4 * self.rttvar_us, MIN_RTO_US), MAX_RTO_US))
+            rto = INITIAL_RTO_US
+        else:
+            rto = int(min(max(self.srtt_us + 4 * self.rttvar_us, MIN_RTO_US), MAX_RTO_US))
+        # After a resend, the next command starts with the backed-off value, so the
+        # first copy can be acknowledged and give an RTT sample (Karn's algorithm).
+        return max(rto, self.backoff_us)
 
 
 @dataclass
@@ -206,6 +212,8 @@ class Coordinator:
                 continue
             used_rto_us = delivery.rto_us
             delivery.rto_us = min(delivery.rto_us * 2, MAX_BACKOFF_US)
+            client = self.clients[peer]
+            client.backoff_us = max(client.backoff_us, delivery.rto_us)
             self.send_data(peer, delivery)
             command.resends += 1
             self.total_resends += 1
