@@ -1,0 +1,19 @@
+{"event":"listening","at_us":533158054,"host":"127.0.0.1","port":39555}
+{"event":"recv","at_us":533215428,"kind":"INIT","seq":0,"peer":["127.0.0.1",58727],"bytes":22,"header_us":533215246,"body":[3,1000000]}
+{"event":"send","at_us":533215569,"kind":"INIT_ACK","seq":0,"peer":["127.0.0.1",58727],"bytes":32,"header_us":533215519,"body":[533215246,533215428]}
+{"event":"registered","at_us":533215595,"client_id":3,"horizon_us":1000000}
+{"event":"recv","at_us":533215627,"kind":"INIT","seq":0,"peer":["127.0.0.1",44180],"bytes":22,"header_us":533215246,"body":[1,1000000]}
+{"event":"send","at_us":533215751,"kind":"INIT_ACK","seq":0,"peer":["127.0.0.1",44180],"bytes":32,"header_us":533215658,"body":[533215246,533215627]}
+{"event":"registered","at_us":533215763,"client_id":1,"horizon_us":1000000}
+{"event":"recv","at_us":533216176,"kind":"INIT","seq":0,"peer":["127.0.0.1",46256],"bytes":22,"header_us":533216116,"body":[2,1000000]}
+{"event":"send","at_us":533216222,"kind":"INIT_ACK","seq":0,"peer":["127.0.0.1",46256],"bytes":32,"header_us":533216206,"body":[533216116,533216176]}
+{"event":"registered","at_us":533216235,"client_id":2,"horizon_us":1000000}
+{"event":"recv","at_us":533216249,"kind":"INIT","seq":0,"peer":["127.0.0.1",46087],"bytes":22,"header_us":533216116,"body":[4,1000000]}
+{"event":"send","at_us":533216276,"kind":"INIT_ACK","seq":0,"peer":["127.0.0.1",46087],"bytes":32,"header_us":533216265,"body":[533216116,533216249]}
+{"event":"registered","at_us":533216285,"client_id":4,"horizon_us":1000000}
+{"event":"send","at_us":533216307,"kind":"DATA","seq":1,"peer":["127.0.0.1",58727],"bytes":25,"header_us":533216295,"body":[1,533566295]}
+{"event":"send","at_us":533216325,"kind":"DATA","seq":1,"peer":["127.0.0.1",44180],"bytes":25,"header_us":533216295,"body":[1,533566295]}
+{"event":"send","at_us":533216340,"kind":"DATA","seq":1,"peer":["127.0.0.1",46256],"bytes":25,"header_us":533216295,"body":[1,533566295]}
+{"event":"send","at_us":533216366,"kind":"DATA","seq":1,"peer":["127.0.0.1",46087],"bytes":25,"header_us":533216295,"body":[1,533566295]}
+{"event":"missing_confirmations","at_us":534567830,"seq":1,"client_ids":[1,2,3,4]}
+{"event":"error","at_us":534567922,"message":"missing confirmations for command 1: [1, 2, 3, 4]"}
