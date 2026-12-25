@@ -1,66 +1,51 @@
 #!/usr/bin/env bash
 # Run every ChronoTick scenario 5 times (50 commands each) on Linux with netem.
 # Runs 1 and 2 of each scenario are captured with tcpdump (UDP port 39555).
-# Usage: ./run_experiments.sh [--quick] [--with-stress]
+# Usage: ./run_experiments.sh [--quick] [--with-stress] [--phase3] [--phase1] [--sweep]
 #   --quick        5 commands per run (smoke test, a few minutes)
 #   --with-stress  also run the extra scenario: delay 150ms 100ms loss 5% 10%, 300 ms lead
-# Results go to results/<timestamp>/<scenario>/ ; copy them to evidence/phase2/ afterwards.
+#   --phase3       stress plus the asymmetric delay and clock drift scenarios
+#   --phase1       only the Phase 1 code, under every netem scenario, into <results>/phase1/
+#   --sweep        only the jitter sweep (40 ms delay, 0 to 40 ms jitter), into <results>/sweep/
+# Results go to results/<timestamp>-seed<seed>/<scenario>/ ; set OUT to choose another folder.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 COMMANDS=50
-STRESS=0
+RUNS=5
+MODE=current
+SCENARIOS="baseline delay jitter loss"
 for arg in "$@"; do
     case "$arg" in
         --quick) COMMANDS=5 ;;
-        --with-stress) STRESS=1 ;;
+        --with-stress) SCENARIOS="$SCENARIOS stress" ;;
+        --phase3) SCENARIOS="$SCENARIOS stress asymmetric drift" ;;
+        --phase1) MODE=phase1; SCENARIOS="baseline delay jitter loss stress asymmetric" ;;
+        --sweep) MODE=sweep; SCENARIOS="sweep-00 sweep-05 sweep-10 sweep-20 sweep-30 sweep-40" ;;
         *) echo "unknown option $arg" >&2; exit 2 ;;
     esac
 done
 
-PORT=39555
-OUT=results/$(date +%Y%m%d-%H%M)
-SCENARIOS="baseline delay jitter loss"
-[ "$STRESS" = 1 ] && SCENARIOS="$SCENARIOS stress"
+export SEED=${SEED:-361}
+OUT=${OUT:-results/$(date +%Y%m%d-%H%M)-seed$SEED}
 
-# Always remove netem on exit, also after an error or Ctrl+C.
-TCPDUMP=""
-cleanup() {
-    [ -n "$TCPDUMP" ] && sudo kill "$TCPDUMP" 2>/dev/null || true
-    ./netem/clear.sh >/dev/null 2>&1 || true
-}
-trap cleanup EXIT
-
-chmod +x netem/*.sh
+chmod +x netem/*.sh run_experiment.sh
 sudo -v   # ask for the sudo password once, before the long run
 mkdir -p "$OUT"
 { echo "date: $(date -Is)"; echo "os: $(. /etc/os-release; echo "$PRETTY_NAME")";
-  echo "kernel: $(uname -r)"; python3 --version; tc -V; tcpdump --version 2>&1 | head -1;
-  echo "commands per run: $COMMANDS"; } | tee "$OUT/environment.txt"
+  echo "kernel: $(uname -r)"; echo "cpus: $(nproc)"; python3 --version; tc -V;
+  tcpdump --version 2>&1 | head -1;
+  python3 -c "import pandas, matplotlib; print('pandas', pandas.__version__, 'matplotlib', matplotlib.__version__)" \
+      2>/dev/null || echo "pandas and matplotlib: not installed";
+  echo "seed: $SEED"; echo "commands per run: $COMMANDS"; } | tee "$OUT/environment-$MODE.txt"
 
 for S in $SCENARIOS; do
-    LEAD=350
-    [ "$S" = stress ] && LEAD=300
-    mkdir -p "$OUT/$S"
-    ./netem/apply.sh "$S" | tee "$OUT/$S/netem.txt"
-    for R in 1 2; do   # runs 1 and 2 are captured as pcap
-        sudo tcpdump -U -i lo -w "$OUT/$S/run-0$R.pcap" udp port $PORT 2>/dev/null &
-        TCPDUMP=$!
-        sleep 1
-        python3 experiment.py --scenario "$S" --run "$R" --commands "$COMMANDS" \
-            --lead-ms "$LEAD" --port $PORT --out "$OUT/$S"
-        sleep 1
-        sudo kill "$TCPDUMP" 2>/dev/null || true
-        wait "$TCPDUMP" 2>/dev/null || true
-        TCPDUMP=""
-        sudo chown "$(id -u):$(id -g)" "$OUT/$S/run-0$R.pcap"
-    done
-    for R in 3 4 5; do
-        python3 experiment.py --scenario "$S" --run "$R" --commands "$COMMANDS" \
-            --lead-ms "$LEAD" --out "$OUT/$S"
-    done
-    ./netem/clear.sh
+    case "$MODE" in
+        current) ./run_experiment.sh "$S" "$RUNS" "$COMMANDS" "$OUT/$S" ;;
+        phase1)  CAPTURED=0 ./run_experiment.sh "$S" "$RUNS" "$COMMANDS" "$OUT/phase1/$S" --phase1 ;;
+        sweep)   CAPTURED=0 ./run_experiment.sh "$S" "$RUNS" "$COMMANDS" "$OUT/sweep/$S" ;;
+    esac
 done
 
 echo "Done. Results in $OUT"
-echo "Next: cp -r $OUT evidence/phase2 && python3 analyze.py evidence/phase2"
+echo "Next: python3 analyze.py $OUT && python3 compare.py $OUT"
