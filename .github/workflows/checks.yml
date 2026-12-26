@@ -6,7 +6,7 @@ on:
     branches: [main]
 
 jobs:
-  checks:
+  test:
     strategy:
       fail-fast: false
       matrix:
@@ -32,3 +32,11 @@ jobs:
         run: |
           python experiment.py --scenario baseline --runs 1 --commands 10 --out results/ci
           python -c "import csv, sys; row = next(csv.DictReader(open('results/ci/summary.csv'))); print(row); sys.exit(row['completed_commands'] != '10')"
+
+  checks:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Both systems passed
+        run: test "${{ needs.test.result }}" = "success"
