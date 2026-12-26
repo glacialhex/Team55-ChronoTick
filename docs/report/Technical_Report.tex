@@ -1,0 +1,568 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[scaled=0.88]{helvet}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{cite}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage[hyphens]{url}
+\usepackage[hidelinks,pdftitle={ChronoTick: Deadline-Synchronised Actions over UDP under Delay, Jitter, Loss and Clock Drift},pdfauthor={Team 55}]{hyperref}
+\graphicspath{{figures/}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\msg}[1]{\textsf{#1}}
+\newcommand{\cmd}[1]{\texttt{\small #1}}
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\bottomfraction}{0.6}
+\renewcommand{\textfraction}{0.06}
+\renewcommand{\floatpagefraction}{0.8}
+\renewcommand{\dbltopfraction}{0.92}
+\setcounter{topnumber}{3}
+\setcounter{dbltopnumber}{3}
+
+\begin{document}
+
+\title{ChronoTick: Deadline-Synchronised Actions\\ over UDP under Delay, Jitter, Loss and Clock Drift}
+
+\author{
+\IEEEauthorblockN{Ahmed Salah Sayed, Shahd Ali Babiker Hassan, Sarah Emad Abdelmnaem,\\
+Yousef Mohamed Mahmoud Helmy Ismail}
+\IEEEauthorblockA{Team 55, CSE361 Computer Networks, Fall 2026\\
+Faculty of Engineering, Ain Shams University, Cairo, Egypt\\
+Student IDs: 20P5863, 23p0436, 2500298, 20P7954}
+}
+\maketitle
+
+\begin{abstract}
+ChronoTick makes several computers act at the same moment. A coordinator sends a command over UDP with a deadline that is 300 to
+1000~ms ahead, and every client executes it when its own clock, corrected by its offset to the coordinator, reaches that deadline. We
+measure the clock offset once per second and filter it by keeping the four fastest of the last eight round trips. If a command is lost, it is
+sent again after an adaptive timeout, or at the last moment where a copy can still arrive in time. We tested four clients with netem under
+eight network conditions, with 5 runs of 50 commands for each one, and all 40 runs met their acceptance limits. The worst difference between
+the clients was 0.23~ms with constant delay and stable clocks (even with bursty loss), 1.3~ms with drifting clocks and 15.8~ms with
+$\pm20$~ms of jitter. We also tested our first prototype in the same way, and it completed only 8 to 14\% of the commands when packets were
+lost. Under jitter the filter cuts the clock error in half, and a simple model with one parameter predicts the divergence that is left. However,
+the clients cannot notice asymmetric delay, and it shifts every action by half the difference between the two directions.
+\end{abstract}
+
+\begin{IEEEkeywords}
+clock synchronisation, UDP, deadline, retransmission, network emulation
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Some tasks need several machines to act at the same instant, for example switching lights, starting recordings, or triggering an
+action together in a game or a simulation. If each machine acts as soon as its packet arrives, the actions are spread out by the
+differences in network delay. ChronoTick is our solution to the course's Coordinated Deadline-Driven Action Protocol, and it sends the
+command early instead. One coordinator tells four clients ``act at time $X$'' over UDP \cite{rfc768}, 300 to 1000~ms ahead. Each client
+converts $X$ to its own clock, waits, acts and then reports when it really acted.
+
+This means that the hard part is now the timing and no longer the delivery. The clients have to know how far their clocks are from the
+coordinator's clock, even though every measurement goes through the same network with the same delay, jitter and loss. In addition, a client
+should never execute a command that arrives after its deadline, since acting late breaks the group.
+
+The project had three phases. In Phase~1 we built a prototype that measured the clock once at start-up and could not recover from loss. In
+Phase~2 we added periodic synchronisation, an offset filter, acknowledgements and resends. In Phase~3, which is reported here for the first
+time, we corrected the wake-up of the client, added a resend that takes the deadline into account, and tested the conditions that were
+still missing, which are asymmetric delay, clock drift and increasing jitter. This paper covers the whole project and answers three questions:
+\begin{enumerate}
+\item How close to each other do four clients act under delay, jitter, loss, asymmetry and drift?
+\item How much of that comes from our protocol, compared with the Phase~1 prototype and with simpler timing strategies?
+\item When does the design stop working?
+\end{enumerate}
+
+\section{Background}
+
+\textit{Clock offset from round trips.} Cristian \cite{cristian1989} showed that a client can read a remote clock over a network
+with an error of at most half the round-trip time. If the client repeats the reading and keeps the fast round trips, the error becomes
+smaller. NTP \cite{rfc5905} uses four timestamps in each exchange and prefers the sample with the lowest delay among the last eight.
+PTP \cite{ptp} is a lot more precise since it takes the timestamps in hardware. However, all of them assume that the delay is the same in
+both directions.
+
+\textit{Reliable delivery.} TCP calculates its retransmission timeout from a smoothed round-trip time and its variation \cite{rfc6298}.
+Karn and Partridge \cite{karn1987} explained that when a packet was sent more than once, we cannot know which copy the acknowledgement
+belongs to. For this reason it must not be used as a sample, and the increased timeout has to be kept until a clean sample arrives.
+
+\textit{What is missing.} NTP and PTP set clocks but they do not carry commands. MQTT-SN \cite{mqttsn} carries commands but it does not have
+a delivery deadline. TCP keeps repeating data until it arrives, even when it is no longer useful. ChronoTick puts the clock estimate, the
+command and the deadline together in one small protocol.
+
+\section{Protocol Design}
+\label{sec:design}
+
+The Mini-RFC \cite{minirfc} has the full specification of the protocol. In this section we explain the parts that our experiments test.
+
+\subsection{Messages}
+
+Every message starts with the 16-byte header in Table~\ref{tab:header}, followed by a body with a fixed length. Our largest message is 32
+bytes, which is far below the 256-byte limit of the project. There are seven message types (Table~\ref{tab:msgs}), and
+Fig.~\ref{fig:seq} shows them in one session. \msg{DATA} is the command that the project description calls \msg{EXECUTE\_AT}.
+
+\begin{table}[!t]
+\caption{Common header (16 bytes, network byte order)}
+\label{tab:header}
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrL{5.3cm}@{}}
+\toprule
+field & bits & reason for the length \\
+\midrule
+Magic ``CT'' & 16 & to reject other packets that reach the port \\
+Version & 8 & one byte keeps the header aligned \\
+Type & 8 & we use 7 of 255 values \\
+Sequence & 32 & 16 bits would wrap after 15 hours of commands \\
+Timestamp (\textmu s) & 64 & 32 bits would wrap after 72 minutes. It starts at byte 8, so it is aligned \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!t]
+\caption{Message types (C = client, S = coordinator)}
+\label{tab:msgs}
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}rllrl@{}}
+\toprule
+ & message & way & bytes & body \\
+\midrule
+1 & \msg{INIT} & C$\to$S & 22 & client ID, scheduling horizon \\
+2 & \msg{INIT\_ACK} & S$\to$C & 32 & echoed $t_1$, $t_2$ \\
+3 & \msg{DATA} & S$\to$C & 26 & action, deadline $X$, attempt \\
+4 & \msg{ACTION\_CONFIRM} & C$\to$S & 28 & local deadline, arrival margin \\
+5 & \msg{SYNC\_REQ} & C$\to$S & 18 & client ID \\
+6 & \msg{SYNC\_RESP} & S$\to$C & 32 & echoed $t_1$, $t_2$ \\
+7 & \msg{DATA\_ACK} & C$\to$S & 25 & receive time, status \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[>=Latex,font=\scriptsize,y=0.62cm]
+\draw[thick] (0,0.2) -- (0,-8.35); \draw[thick] (4.3,0.2) -- (4.3,-8.35);
+\node[above,font=\footnotesize\bfseries] at (0,0.2) {Client};
+\node[above,font=\footnotesize\bfseries] at (4.3,0.2) {Coordinator};
+\newcommand{\up}[3]{\draw[->] (0,#1) -- node[above,sloped,pos=0.5,inner sep=1pt]{#3} (4.3,#2);}
+\newcommand{\down}[3]{\draw[->] (4.3,#1) -- node[above,sloped,pos=0.5,inner sep=1pt]{#3} (0,#2);}
+\up{0}{-0.35}{INIT, $t_1$}
+\down{-0.75}{-1.1}{INIT\_ACK ($t_1$, $t_2$), $t_3$}
+\up{-1.75}{-2.1}{SYNC\_REQ, $t_1$}
+\down{-2.5}{-2.85}{SYNC\_RESP ($t_1$, $t_2$), $t_3$}
+\draw[->,dashed] (4.3,-3.55) -- node[above,sloped,pos=0.45,inner sep=1pt]{DATA (deadline $X$, 1)} (1.2,-3.8);
+\node[font=\footnotesize\bfseries] at (1.0,-3.82) {$\times$};
+\down{-4.6}{-4.95}{DATA (deadline $X$, 2)}
+\up{-5.35}{-5.7}{DATA\_ACK (accepted)}
+\draw[densely dotted] (-0.1,-6.6) -- (4.4,-6.6);
+\up{-7.15}{-7.5}{ACTION\_CONFIRM (margin)}
+\node[left,align=right] at (-0.1,-2.3) {then once\\per second};
+\node[left,align=right] at (-0.1,-6.6) {acts at\\$X-\hat\theta$};
+\node[right,align=left] at (4.4,-3.55) {$X$ = now\\+ lead};
+\node[right,align=left] at (4.4,-4.75) {no ACK:\\resend};
+\node[right] at (4.4,-6.6) {deadline $X$};
+\node[right,align=left] at (4.4,-7.9) {result at\\$X$ + 300 ms};
+\end{tikzpicture}
+\caption{One session with one client. The first copy of the command gets lost.}
+\label{fig:seq}
+\end{figure}
+
+\subsection{Clock offset}
+
+A client sends a request at $t_1$, the coordinator receives it at $t_2$ and answers at $t_3$, and the client receives the answer at
+$t_4$. From one exchange we get the samples
+\begin{align}
+\mathrm{RTT} &= (t_4-t_1)-(t_3-t_2),\\
+\theta &= \tfrac12\left[(t_2-t_1)+(t_3-t_4)\right].
+\end{align}
+If the one-way delays are $d_\mathrm{up}$ and $d_\mathrm{down}$, the error of the sample is
+\begin{equation}
+\theta-\theta_\mathrm{true}=\tfrac12\,(d_\mathrm{up}-d_\mathrm{down}).
+\label{eq:error}
+\end{equation}
+If the two delays are equal they cancel out, no matter how large they are, so only the difference between them matters. When jitter makes
+them different, at least one of them is usually long, and we can see this in the RTT. For this reason the client keeps the last eight
+samples, one per second, and uses the average offset of the four samples with the lowest RTT, which we write as $\hat\theta$. NTP only uses
+the best sample out of eight. By averaging four we accept slightly worse samples, but the average smooths the error that is left.
+
+The client executes the command when its own clock reads $X-\hat\theta$.
+
+\subsection{Delivery before the deadline}
+
+The coordinator sends a command again until the client acknowledges it, at most five times and never after $X$. The timeout follows
+RFC~6298:
+\begin{equation}
+\mathrm{RTO}=\mathrm{SRTT}+\max(10~\text{ms},\,4\,\mathrm{RTTVAR}).
+\end{equation}
+We keep it between 20~ms and 1~s. It is 100~ms before the first sample and it doubles after each timeout. As Karn and Partridge suggest, we
+only take a sample from commands that were sent once, and we keep the doubled value until we get such a sample.
+
+However, a timeout alone is not enough for us. If the round trip is 300~ms and the lead is also 300~ms, the timeout runs out after the
+deadline, so a lost command would never be sent again. To solve this, the coordinator resends a command that was not acknowledged at
+\begin{equation}
+\min\left(t_\mathrm{last}+\mathrm{RTO},\ X-\tfrac12\,\mathrm{SRTT}-20~\text{ms}\right),
+\label{eq:lastchance}
+\end{equation}
+where $t_\mathrm{last}$ is the time of the previous copy. The second term is the last moment where we still expect a copy to arrive in time,
+so we call this copy the \emph{last-chance resend} (Fig.~\ref{fig:lastchance}).
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[>=Latex,font=\scriptsize,x=0.0205cm]
+\draw[->] (-8,0) -- (385,0);
+\node at (190,-0.55) {time since the first copy (ms)};
+\foreach \x/\l in {0/0,130/130,300/300} \draw (\x,0.07) -- (\x,-0.07) node[below] {\l};
+\draw[very thick,densely dotted] (300,-0.05) -- (300,2.25) node[above] {deadline $X$};
+\draw[->,dashed] (0,1.65) -- (75,1.65); \node at (82,1.65) {$\times$};
+\node[anchor=west] at (0,1.88) {copy 1, lost};
+\draw[->,thick] (130,1.0) -- (280,1.0); \node[anchor=west] at (122,1.23) {copy 2, last chance};
+\draw[->,dashed] (300,0.45) -- (384,0.45); \node[anchor=east] at (298,0.45) {next timeout, too late};
+\end{tikzpicture}
+\caption{The last-chance resend with a 300~ms round trip and a 300~ms lead. The normal timeout would only run out after the deadline.}
+\label{fig:lastchance}
+\end{figure}
+
+The client answers every copy with a status, which is accepted, duplicate or late. If a command is late, the client drops it and logs it,
+and it is never executed. The confirmation also carries the \emph{arrival margin}, which is the time that was left when the command
+arrived. This tells us if the command came in with little time left, or if the client had enough time and still ran late.
+
+We do not need a buffer for reordering. A command is identified by its sequence number and executed at its deadline, so the order of arrival
+does not matter. If copy 2 arrives before copy 1, the client accepts copy 2 and treats copy 1 as a duplicate. A synchronisation answer is
+matched by its echoed $t_1$.
+
+\section{Implementation}
+
+We wrote the coordinator and the client in Python 3, using only the standard library. They are about 300 and 240 lines long. Each one runs
+a single \cmd{select()} loop, so the coordinator can answer clock requests while a command is open, and the client keeps synchronising while
+it waits for a deadline. We log every packet that is sent or received as one JSON line with its timestamp. Table~\ref{tab:phases} shows how
+the prototype changed in each phase.
+
+\begin{table}[!t]
+\caption{What each phase added}
+\label{tab:phases}
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}L{1.65cm}L{1.75cm}L{2.15cm}L{2.35cm}@{}}
+\toprule
+ & Phase 1 & Phase 2 & Phase 3 \\
+\midrule
+Clock offset & one sample & every second, best 4 of 8 & unchanged \\
+Lost command & run stops & ACK and resend & last-chance resend, timer keeps its back-off \\
+Late command & dropped & dropped, reported & unchanged \\
+Wake-up & sleep, last 1~ms polled & sleep to the deadline & wakes 1.5~ms early, then polls \\
+Client clocks & shared clock & fixed skew & skew and drift \\
+Platforms & macOS & Linux & Linux, Windows \\
+Test network & loopback & delay, jitter, loss, stress & + asymmetry, drift, jitter sweep, Phase 1 runs \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+We found the reason for two of the Phase~3 changes in the Phase~2 logs. First, the resend timer never adapted in the 50~ms delay test. Its
+first value (100~ms) was just below the round trip (101~ms), so every command was sent again, and commands that are sent again do not give an
+RTT sample. We fixed this by keeping the doubled timeout for the next command. Second, the client was supposed to keep checking the clock
+during the last 1.5~ms, but its sleep was set to end at the deadline itself. Because of that the checking never started, and each action was
+late by the wake-up delay of the operating system. Now the sleep ends 1.5~ms earlier.
+\section{Methodology}
+\label{sec:method}
+
+\subsection{Testbed}
+
+The coordinator and the four clients run as separate processes on one Linux machine and talk to each other over loopback. The machine is a
+GitHub-hosted runner with four virtual CPUs, Ubuntu 26.04.1, Linux~7.0, Python~3.14.4 and iproute2~6.19. Our repository has a workflow that
+runs the same scripts on request, so anyone with access can repeat the tests without using our computers.
+
+Since all of the processes share one physical clock, we had to simulate the clocks of the clients. Client $i$ adds a skew of $+40$, $-25$,
+$+10$ or $-60$~ms to everything it reads and sends, and in the drift test it also adds a rate error. The protocol never sees these numbers.
+The client also logs the real clock next to its own, and we use it to calculate the true execution time of every command. This is stricter
+than using the reports of the clients, because those contain their own offset error.
+
+\subsection{Conditions}
+
+Table~\ref{tab:conditions} lists the network conditions, which we set with netem \cite{tcnetem} and seed 361. On loopback netem delays every
+packet once, so ``delay 50~ms'' means 50~ms in each direction. The asymmetric test uses two netem queues, one for each direction. Every test
+has 5 runs of 50 commands to 4 clients, which gives 1000 deliveries, and the lead is 350~ms (300~ms in the stress test).
+
+\begin{table}[!t]
+\caption{Test conditions}
+\label{tab:conditions}
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lL{6.35cm}@{}}
+\toprule
+test & condition \\
+\midrule
+baseline & no netem \\
+delay & 50~ms \\
+jitter & 40~ms $\pm$ 20~ms, uniform \\
+loss & \cmd{loss 5\% 10\%} (random loss with correlation) \\
+burst & 5\% loss in bursts of 4 packets on average (Gilbert model, \cmd{gemodel 1.32\% 25\%}) \\
+stress & 150~ms $\pm$ 100~ms with \cmd{loss 5\% 10\%} \\
+asymmetric & 20~ms to the coordinator, 40~ms to the clients \\
+drift & no netem, clocks run fast or slow by $+100$, $-100$, $+50$ and $-50$~ppm \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The course asks for ``5\% loss''. The usual netem command for this is \cmd{loss 5\% 10\%}, but in our logs it only lost about 1.1\% of the
+packets. The correlated random generator of netem changes the distribution, and its manual page advises against this option
+\cite{tcnetem}. We kept this test so that we can compare with Phase~2, and we added the burst test, which really loses 4.7\% of the packets.
+
+\subsection{Metrics and comparisons}
+
+The \emph{divergence} of a command is the time between the first and the last of the four true executions. The \emph{target error} is the true
+execution time minus $X$. A copy is \emph{late} if it arrives after the client's own local deadline. We also count the late copies (deadline
+misses), the resends and the missing confirmations. We took the limits from the course specification, which are 5~ms divergence in the
+baseline, 15~ms with delay, 25~ms with jitter, and no late execution under loss. For asymmetry we require a target error within 15~ms, and for
+drift a divergence within 5~ms.
+
+We compare the final code with four alternatives:
+\begin{itemize}
+\item \textbf{Phase~1 code}, which we ran on the same machine type under the same conditions.
+\item \textbf{Simpler strategies}, which we replayed on the packets that the final code recorded. They act on arrival, use one offset
+sample from start-up, or use the latest raw sample. This way all four strategies see exactly the same network.
+\item \textbf{Phase~2 code}, to see the effect of the timer changes.
+\item \textbf{The final code without the last-chance resend}, in the stress test.
+\end{itemize}
+
+\section{Results}
+\label{sec:results}
+
+\begin{table*}[!t]
+\caption{Final code: 5 runs of 50 commands per test. Divergence and target error in ms.}
+\label{tab:results}
+\centering\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrrrrrl@{}}
+\toprule
+ & \multicolumn{3}{c}{divergence} & worst & executed & resends & late & missing & \\
+\cmidrule(lr){2-4}
+test & median & 95\% & worst & target error & of 1000 & per run & copies & confirms & acceptance limit and result \\
+\midrule
+baseline & 0.060 & 0.093 & 0.221 & 0.182 & 1000 & 0 & 0 & 0 & divergence $\le5$~ms, 5 of 5 runs pass \\
+delay & 0.096 & 0.153 & 0.212 & 0.190 & 1000 & 4 & 0 & 0 & divergence $\le15$~ms, 5 of 5 pass \\
+jitter & 7.985 & 12.960 & 15.782 & 11.304 & 1000 & 0--3 & 0 & 0 & divergence $\le25$~ms, 5 of 5 pass \\
+loss & 0.057 & 0.091 & 0.234 & 0.169 & 1000 & 4--7 & 0 & 10 & no crash, no late execution, 5 of 5 pass \\
+burst & 0.035 & 0.067 & 0.218 & 0.193 & 1000 & 12--46 & 0 & 36 & no crash, no late execution, 5 of 5 pass \\
+stress & 41.382 & 79.011 & 101.308 & 64.699 & 998 & 182--191 & 2 & 12 & no crash, no late execution, 5 of 5 pass \\
+asymmetric & 0.086 & 0.129 & 0.209 & 10.107 & 1000 & 0 & 0 & 0 & target error $\le15$~ms, 5 of 5 pass \\
+drift & 0.859 & 1.137 & 1.273 & 0.707 & 1000 & 0 & 0 & 0 & divergence $\le5$~ms, 5 of 5 pass \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Acceptance}
+
+All 40 runs passed (Table~\ref{tab:results}). When the delay is constant, its size hardly matters. The median divergence is 0.060~ms with no
+delay and 0.096~ms with 50~ms, which agrees with~(\ref{eq:error}) since equal delays cancel out. Loss does not change the accuracy either,
+because a command that is sent again still carries the same deadline. Jitter is what really moves the clients apart, so we look at it in
+detail in Section~\ref{sec:sweep}.
+
+\subsection{Phase 1 code under the same conditions}
+
+The prototype is only as good as the final code when nothing goes wrong (Fig.~\ref{fig:phase1}). It waits for every confirmation, so one lost
+packet stops the whole run. It completed 26 of 250 commands under loss, 35 with long bursts and 20 under stress, while the final code
+completed 250, 250 and 248. One of the five jitter runs also stopped at the first command, because \msg{DATA} arrived before
+\msg{INIT\_ACK} and the prototype ignored it. In the jitter runs that finished, the median divergence was 18.9~ms, compared with 8.0~ms for the
+final code.
+
+\begin{figure}[!t]
+\centering\includegraphics[width=\columnwidth]{phase1_vs_current.png}
+\caption{Share of the 250 commands in each test that were executed by all four clients.}
+\label{fig:phase1}
+\end{figure}
+
+\subsection{Is the filter worth it?}
+
+In Fig.~\ref{fig:strategies} we replay the same packets with simpler strategies. With jitter, the 95th percentile is 36~ms if the clients act
+on arrival, 28~ms with the latest raw sample and 13~ms with our filter. Fig.~\ref{fig:offset} shows the reason. Single samples are wrong by up
+to 18~ms, while the filtered offset stays much closer to the true value. Over all of the jitter runs, the filter cuts the standard deviation of
+the offset error in half, from 8.1 to 4.1~ms.
+
+\begin{figure*}[!t]
+\centering\includegraphics[width=0.94\textwidth]{strategies.png}
+\caption{95th percentile of the divergence for four strategies on the same recorded packets (logarithmic scale). ``Act on arrival'' does not
+have a common target time, so its small values with constant delay only mean that the four packets arrived together.}
+\label{fig:strategies}
+\end{figure*}
+
+\begin{figure}[!t]
+\centering\includegraphics[width=\columnwidth]{offset_error.png}
+\caption{Offset error of client 1 in the first jitter run.}
+\label{fig:offset}
+\end{figure}
+
+However, the filter is not better in every case. With constant delay and no loss, all of the strategies are below 0.5~ms and the choice does not
+matter. With drift, the latest raw sample is better than the filter (0.35~ms compared with 1.14~ms), because the filter averages older samples.
+
+\subsection{Growth with jitter}
+\label{sec:sweep}
+
+In the jitter sweep we keep the delay at 40~ms and raise the jitter $J$ from 0 to 40~ms (Fig.~\ref{fig:sweep}). The median divergence of the
+filter grows almost linearly, from 0.08 to 14.3~ms, and we can explain the slope with a simple model. If both one-way delays are uniform within
+$\pm J$, the error of one sample in~(\ref{eq:error}) has a standard deviation of $J/\sqrt6$. For $J=20$~ms this is 8.2~ms, and we measured
+8.1~ms. When we simulate the best-4-of-8 rule for four clients with this model, we get a median divergence of $0.41J$, which is the dashed
+line. The measured points stay within 2~ms of it.
+
+The sweep also shows the limit of our design. The worst divergence passes 25~ms at $J=30$~ms, and at $J=40$~ms the 95th percentile passes it too.
+
+\begin{figure}[!t]
+\centering\includegraphics[width=\columnwidth]{jitter_sweep.png}
+\caption{Median divergence when the jitter increases. The band covers 90\% of the commands with the filter.}
+\label{fig:sweep}
+\end{figure}
+
+\subsection{Loss and reordering}
+
+In the loss test, 12 of the 1000 first copies never arrived. All 12 commands were recovered by the second copy, and all 1000 executions took
+place in time. Ten confirmations were lost. The coordinator lists these clients as missing even though they acted, because we do not repeat
+confirmations.
+
+The burst test is harder. Here 64 first copies were lost, and in 16 of these cases the second copy was lost as well, since a burst drops
+packets that follow each other. Copies 2, 3 and 4 recovered 48, 12 and 4 commands, and again all 1000 executions took place in time. netem
+counts a burst in packets and not in time, so waiting longer does not end the burst, and only sending more copies does.
+
+Table~\ref{tab:pcap} shows one recovery from the capture. The copy for client 2 is lost, and the second copy is sent after the minimum timeout
+of 20~ms. Client 2 still has 329~ms left and acts 0.076~ms before the target, which is exactly its offset error. The four clients act within
+0.069~ms of each other.
+
+\begin{table}[!t]
+\caption{Capture of command 10, loss run 1. S = coordinator}
+\label{tab:pcap}
+\centering\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}rrlll@{}}
+\toprule
+frame & ms & way & message & content \\
+\midrule
+218--220 & 0.0 & S$\to$1, 3, 4 & \msg{DATA} & attempt 1 \\
+221--223 & 0.3 & 1, 3, 4$\to$S & \msg{DATA\_ACK} & accepted \\
+\textbf{224} & \textbf{20.2} & \textbf{S$\to$2} & \msg{\textbf{DATA}} & \textbf{attempt 2, same $X$} \\
+225 & 20.4 & 2$\to$S & \msg{DATA\_ACK} & accepted \\
+234--237 & 350.0 & 1--4$\to$S & \msg{ACTION\_CONFIRM} & all four acted \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+In the stress test a lot of packets arrive out of order. 57 copies of \msg{DATA} and 29 clock answers arrived after a newer one. However, no
+command was executed twice, and none was started from a late copy. Fig.~\ref{fig:trace} shows one command from this test. The first copy to
+client 4 is lost and the last-chance copy arrives in time. For clients 2 and 3 the second copy arrives before the first one, and the first copy
+is then answered as a duplicate. The spread between the four actions only comes from the offset errors.
+
+\begin{figure}[!t]
+\centering\includegraphics[width=\columnwidth]{stress_command.png}
+\caption{Command 28 of stress run 1. The dashed line is the deadline.}
+\label{fig:trace}
+\end{figure}
+
+\subsection{Asymmetric delay}
+
+With 20~ms in one direction and 40~ms in the other, every client acts late by the same amount. Equation~(\ref{eq:error}) predicts 10~ms, and
+the mean target error that we measured is 9.97~ms. The divergence stays at 0.086~ms since all four clients have the same error. Basically, the
+group stays together but acts at the wrong time, and no client can notice this from the RTT. If each client had a different asymmetry, the
+clients would also move apart.
+
+\subsection{Clock drift}
+
+Clocks that differ by up to 200~ppm move apart by 0.2~ms every second. With only one sample at start-up, the divergence keeps growing and
+passes 5~ms after 28 commands, which is about 24~s (Fig.~\ref{fig:drift}). With periodic synchronisation it stays near 0.86~ms. The error that
+is left comes from the age of the samples, since the filter is about 4~s behind on average and $4~\text{s}\times200~\text{ppm}=0.8$~ms.
+
+\begin{figure}[!t]
+\centering\includegraphics[width=\columnwidth]{drift.png}
+\caption{Divergence per command with drifting clocks (median of 5 runs).}
+\label{fig:drift}
+\end{figure}
+
+\subsection{Effect of the Phase 3 changes}
+
+In Table~\ref{tab:changes} we compare the final code with the version before it.
+
+\begin{table}[!t]
+\caption{Effect of the Phase 3 changes (5 runs each)}
+\label{tab:changes}
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}L{5.0cm}rr@{}}
+\toprule
+ & before & after \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Back-off kept, 10~ms floor} (Phase~2 code / final)} \\
+\quad resends in the delay test & 925 & 20 \\
+\multicolumn{3}{@{}l}{\emph{Early wake-up} (Phase~2 code / final)} \\
+\quad median delay of the action, baseline & 105~\textmu s & $<1$~\textmu s \\
+\multicolumn{3}{@{}l}{\emph{Last-chance resend} in the stress test (off / on)} \\
+\quad first copies that never arrived & 8 & 12 \\
+\quad of these, executed in time & 0 & 10 \\
+\quad commands completed by all, of 250 & 241 & 248 \\
+\quad copies sent for 1000 deliveries & 1036 & 1935 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+In the delay test, the Phase~2 timer sent nearly every command twice. Now that we keep the doubled timeout, it learns the RTT after the first
+command. This has a side effect in the stress test, because a correct timeout for a 300~ms round trip is longer than the lead. Without the
+last-chance resend, a lost command would never be sent again. With it, ten of the twelve lost commands were still executed in time. This costs
+almost one extra copy of 26 bytes per command, since the acknowledgement cannot be back before the last chance.
+
+The early wake-up removes a delay of about 0.1~ms. It does not make the divergence smaller on this machine. The median in the baseline was
+0.035~ms before and it is 0.060~ms now, and both are about the size of one offset error. All of the clients were late by a similar amount
+before, so the delay cancelled out. What changes is that the action now happens at the time that the client calculated. On the machine that we
+used in Phase~2 (WSL2), the same delay was 0.34~ms.
+
+\section{Discussion}
+
+\textit{How close do the clients act?} They act within 0.23~ms of each other with constant delay and stable clocks, with or without loss.
+With drift they act within 1.3~ms, and with 20~ms of jitter they act within 16~ms. In the stress test the jitter is 100~ms and the median is
+41~ms, so we do not reach the goal of 15~ms there. The protocol still does what it should, since late copies are dropped and nothing runs twice,
+but the clients are not accurate.
+
+\textit{What does the protocol contribute?} Under loss, the system only works because of the resend. Under jitter, the accuracy depends on the
+filter. With constant delay and no loss, one sample at start-up is enough for a short session.
+
+\textit{When does it stop working?}
+\begin{itemize}
+\item If the delays of the two directions differ by more than 30~ms, the 15~ms goal is broken, and the filter cannot help.
+\item Jitter above about $\pm30$~ms breaks the 25~ms limit.
+\item We can only recover a lost command if the lead is longer than one one-way delay plus the time to decide. With 300~ms of lead, a one-way
+delay of 280~ms leaves no time for a second copy.
+\item The coordinator sends one copy to each client and handles one command at a time, so large groups or faster commands would need another
+design.
+\end{itemize}
+
+\textit{Validity.} All of the processes share one machine. Loopback does not have a network card, a switch or a driver, so our results without
+netem are better than what a real network would give. We simulated the clocks with a constant skew and drift, while real clocks also change with
+temperature. The uniform jitter of netem is also simpler than real queueing. The absolute numbers in the baseline depend on the scheduler of the
+virtual machine. For this reason our comparisons are safer than the absolute numbers, since both sides ran on the same machine type or used the
+same packets.
+
+\section{Conclusion}
+
+With ChronoTick, four clients can act together at a time that is announced 300 to 1000~ms ahead. We ran the final version 40 times and it met
+every acceptance limit. The clients acted within 0.23~ms of each other with constant delay and stable clocks, even with 5\% loss, and within
+16~ms with 20~ms of jitter. Our periodic filter averages the best four of eight samples and cuts the offset error in half, and a model with one
+parameter predicts its divergence. The last-chance resend recovers commands that a normal timeout would give up on. The main limits are
+asymmetric delay, which the clients cannot notice, and strong jitter.
+
+As next steps, we would repeat lost confirmations, estimate the offset and the drift rate together, authenticate the messages and test on
+separate computers. The code, the logs, the captures and the scripts for the measured tables and plots are in our repository \cite{repo}.
+
+\begin{table}[!t]
+\caption{Contributions, from the commit history}
+\label{tab:contrib}
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lL{7.1cm}@{}}
+\toprule
+Ahmed & coordinator, timer with Karn's rule and back-off, first version of the sync and acknowledgement messages \\
+Sarah & client, wire format of version 2 and its self-test \\
+Shahd & test runner, netem scripts, Phase~2 test runs and captures \\
+Yousef & Phase~1 prototype, analysis and plots, documents, repository, Phase~3 changes and test runs \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+\end{document}

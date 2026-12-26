@@ -10,6 +10,16 @@ explicit handling of duplicate and late commands. Phase 3 adds a last-chance
 resend before the deadline, a more precise wake-up, tests with asymmetric
 delay and clock drift, and a comparison with the Phase 1 prototype.
 
+Documents
+
+    Mini-RFC.pdf                    Final Mini-RFC, protocol version 2
+    Technical_Report.pdf            Technical report of the whole project
+    ChronoTick_Presentation.pptx    Slides with speaker notes
+    Proposal.pdf                    Phase 1 proposal
+    docs/mini-rfc/, docs/report/    LaTeX sources of the two PDFs
+    docs/Mini-RFC.md, docs/Report.md
+                                    Milestone 2 versions, kept for reference
+
 Requirements
 
 Python 3.8 or later on Linux, macOS or Windows. server.py, client.py and

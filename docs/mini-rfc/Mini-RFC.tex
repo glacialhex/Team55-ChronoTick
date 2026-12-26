@@ -1,0 +1,514 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{mathptmx}
+\usepackage[scaled=0.9]{helvet}
+\usepackage{courier}
+\usepackage[margin=20mm,top=18mm,bottom=18mm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{array,booktabs,tabularx}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage[hidelinks,pdftitle={ChronoTick/2 Mini-RFC},pdfauthor={Team 55}]{hyperref}
+\urlstyle{same}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=5mm,topsep=1pt}
+\titleformat{\section}{\sffamily\bfseries\large}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\sffamily\bfseries\normalsize}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{9pt}{3pt}
+\titlespacing*{\subsection}{0pt}{6pt}{1pt}
+\captionsetup{font=small,labelfont=bf,skip=3pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\msg}[1]{\textsf{\small #1}}
+\newcommand{\cmd}[1]{\texttt{\small #1}}
+\newcommand{\us}{\,\textmu s}
+\renewcommand{\arraystretch}{1.08}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small CSE361 Computer Networks, Project 3 (CDDAP)}
+\fancyhead[R]{\small ChronoTick/2 Mini-RFC, Team 55}
+\fancyfoot[C]{\small\thepage}
+\setlength{\headheight}{13pt}
+
+\begin{document}
+\thispagestyle{plain}
+\begin{center}
+{\sffamily\bfseries\LARGE ChronoTick/2 Mini-RFC}\\[2pt]
+{\large A deadline-synchronised action protocol over UDP}\\[4pt]
+{\small CSE361 Computer Networks, Fall 2026, Team 55, Phase 3 (final version), protocol version 2}\\[3pt]
+{\small Ahmed Salah Sayed (20P5863), Shahd Ali Babiker Hassan (23p0436),
+Sarah Emad Abdelmnaem (2500298),\\ Yousef Mohamed Mahmoud Helmy Ismail (20P7954)}
+\end{center}
+
+\section{Introduction}
+
+ChronoTick sends time-tagged commands from one coordinator to a group of clients so that all of the clients act at the
+same moment. The coordinator's monotonic clock is our time reference. Each command says ``act at time $X$'', where $X$ is
+300 to 1000~ms in the future. Every client keeps an estimate of how far its own clock is from the reference, so when it
+gets a command it converts $X$ to its own clock, waits until that time, acts, and then reports back when it really acted.
+The project description calls this message \msg{EXECUTE\_AT}, and in this document it is called \msg{DATA}.
+
+\textbf{Why a new protocol.} If each client acts as soon as its packet arrives, the actions are spread out by the
+difference between their network delays. We send the command early with an absolute deadline instead, so the network delay
+does not matter as long as the packet arrives in time. What is left is mainly the error of the clock estimate, and we can
+improve that since it can be measured many times and filtered. A general clock protocol such as NTP keeps the clocks close
+to each other, but it does not deliver commands, it does not tell us if a command arrived in time, and it does not say what
+to do with a command that is late.
+
+\textbf{Assumptions and constraints.}
+\begin{itemize}
+\item We only use IPv4 UDP \cite{rfc768}. A datagram can be at most 256 bytes and our largest message is 32 bytes, so there
+is no fragmentation.
+\item The coordinator knows the number of clients before it starts (4 in our tests) and has one command outstanding at a
+time.
+\item The lead time is between 300 and 1000~ms. Our accuracy goal is $\pm15$~ms around the target time.
+\item Packets can be lost, duplicated, delayed or reordered. We tested up to 5\% loss, in bursts of four packets on average.
+\item The delay is roughly the same in both directions. Section~5.1 shows how big the error is when it is not.
+\end{itemize}
+
+\subsection{Design justification: differences from known protocols}
+
+MQTT-SN \cite{mqttsn} routes messages by topic through a gateway and it does not have a delivery deadline. NTP
+\cite{rfc5905} and PTP \cite{ptp} synchronise clocks but they do not carry any commands. TCP \cite{rfc6298} keeps resending
+until the data arrives, which does not suit us since a command is useless after its deadline. ChronoTick does the three
+jobs in one protocol, and we designed these mechanisms for it:
+\begin{itemize}
+\item \textbf{Scheduling horizon.} In \msg{INIT}, the client tells the coordinator the longest time it is willing to hold a
+command. If this horizon is shorter than the lead, the coordinator refuses the client. The client also refuses any deadline
+that is beyond its horizon.
+\item \textbf{Arrival margin.} \msg{ACTION\_CONFIRM} carries the time that was left when \msg{DATA} arrived. This tells us if
+the command came in with little time left, or if the client had enough time and still ran late.
+\item \textbf{Acknowledgement with a verdict.} \msg{DATA\_ACK} also says what the client did with the copy, which is either
+accepted, duplicate or late.
+\item \textbf{Last-chance resend.} Sometimes the normal timeout is too long to fit in the lead. In that case the coordinator
+sends one more copy at the last moment where it can still arrive in time (Section~5.3).
+\item \textbf{Best-4-of-8 offset filter.} NTP also prefers samples with a short round trip. We take the average of the best
+four samples from a short rolling window, so the estimate can follow clock drift and does not depend on only one sample.
+\end{itemize}
+
+\section{Protocol Architecture}
+
+There are two roles. The \textbf{coordinator} (server) is the time authority. It registers the clients, answers clock
+requests at any time, sends the commands and collects the confirmations. A \textbf{client} has one ID and one UDP endpoint.
+The session is stateful, since the coordinator keeps the ID, horizon and round-trip estimate of each client, and the client
+keeps its own clock samples and pending commands. Figure~\ref{fig:seq} shows one session where a copy of the command gets
+lost, and Figure~\ref{fig:fsm} shows the state machines.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[>=Latex,font=\footnotesize,y=0.86cm]
+\draw[thick] (0,0.2) -- (0,-9.75); \draw[thick] (7.2,0.2) -- (7.2,-9.75);
+\node[above,font=\sffamily\small\bfseries] at (0,0.2) {Client};
+\node[above,font=\sffamily\small\bfseries] at (7.2,0.2) {Coordinator};
+\newcommand{\up}[3]{\draw[->] (0,#1) -- node[above,sloped,pos=0.5,inner sep=1.2pt]{#3} (7.2,#2);}
+\newcommand{\down}[3]{\draw[->] (7.2,#1) -- node[above,sloped,pos=0.5,inner sep=1.2pt]{#3} (0,#2);}
+\up{0}{-0.4}{INIT (ID, horizon), $t_1$}
+\down{-0.6}{-1.0}{INIT\_ACK ($t_1$, $t_2$), $t_3$}
+\up{-1.5}{-1.9}{SYNC\_REQ, $t_1$}
+\down{-2.0}{-2.4}{SYNC\_RESP ($t_1$, $t_2$), $t_3$}
+\node[left,align=right] at (-0.15,-1.95) {5 requests, 50 ms apart,\\then one per second};
+\draw[->,dashed] (7.2,-3.3) -- node[above,sloped,pos=0.45,inner sep=1.2pt]{DATA (deadline $X$, attempt 1)} (2.3,-3.57);
+\node[font=\small\bfseries] at (2.1,-3.6) {$\times$};
+\down{-4.5}{-4.9}{DATA (deadline $X$, attempt 2)}
+\draw[->] (0,-5.0) -- node[below,sloped,pos=0.5,inner sep=3pt]{DATA\_ACK (status 0, accepted)} (7.2,-5.4);
+\node[right,align=left] at (7.35,-3.3) {target $X$ = now + lead};
+\node[right,align=left] at (7.35,-4.5) {no ACK after RTO: resend};
+\node[right,align=left] at (7.35,-1.9) {warm-up, 1.5 s};
+\up{-6.15}{-6.5}{SYNC\_REQ, $t_1$}
+\down{-6.6}{-6.95}{SYNC\_RESP ($t_1$, $t_2$), $t_3$}
+\node[left,align=right] at (-0.15,-5.9) {waits, still answers\\packets and syncs};
+\draw[densely dotted] (-0.15,-7.5) -- (7.8,-7.5);
+\node[right] at (7.85,-7.5) {deadline $X$};
+\node[left,align=right] at (-0.2,-7.5) {acts at $X-\hat\theta$\\on its own clock};
+\draw[->] (0,-7.65) -- node[below,sloped,pos=0.5,inner sep=3pt]{ACTION\_CONFIRM (marker time, margin)} (7.2,-8.05);
+\node[right,align=left] at (7.35,-9.0) {$X$ + 300 ms: result, then\\200 ms pause, next command};
+\draw[densely dotted] (7.0,-9.0) -- (7.4,-9.0);
+\end{tikzpicture}
+\caption{One client during a session. The first copy of the command is lost, but the second one arrives in time.}
+\label{fig:seq}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[>=Latex,font=\footnotesize,
+  st/.style={draw,rounded corners=3pt,minimum height=6.5mm,minimum width=17mm,align=center,font=\sffamily\footnotesize},
+  lb/.style={font=\scriptsize,align=center}]
+\node[font=\sffamily\small\bfseries,anchor=west] at (-1.0,1.35) {(a) Client};
+\node[st] (reg) at (0,0) {REGISTERING};
+\node[st] (warm) at (3.9,0) {WARM-UP};
+\node[st] (ready) at (7.6,0) {READY};
+\node[st] (armed) at (13.0,0) {ARMED};
+\node[st] (closed) at (7.6,-1.75) {CLOSED};
+\draw[->] (reg) -- node[lb,above]{INIT\_ACK\\first sample} (warm);
+\draw[->] (warm) -- node[lb,above]{5 syncs\\done} (ready);
+\draw[->] (ready.10) -- node[lb,above]{DATA in time / ACK 0, store} (armed.170);
+\draw[->] (armed.190) -- node[lb,below,yshift=-1pt]{local deadline /\\act, ACTION\_CONFIRM} (ready.350);
+\draw[->] (reg) to[loop below,looseness=5] node[lb,below]{500 ms /\\INIT again ($\le10$)} (reg);
+\draw[->] (ready) to[loop above,looseness=6] node[lb,above]{late DATA / ACK 2, drop\\duplicate / ACK 1} (ready);
+\draw[->] (armed) to[loop above,looseness=6] node[lb,above]{duplicate / ACK 1} (armed);
+\draw[->] (ready) -- node[lb,left]{all commands done,\\or 10 s without DATA} (closed);
+\begin{scope}[yshift=-41mm]
+\node[font=\sffamily\small\bfseries,anchor=west] at (-1.0,1.55) {(b) Coordinator, one command to one client};
+\node[st] (sent) at (0,0) {SENT};
+\node[st] (acked) at (5.0,0) {ACKED};
+\node[st] (conf) at (10.4,0) {CONFIRMED};
+\node[st] (miss) at (5.0,-1.6) {MISSING};
+\draw[->] (sent) -- node[lb,above,pos=0.55]{DATA\_ACK} (acked);
+\draw[->] (acked) -- node[lb,above,pos=0.45]{ACTION\_CONFIRM} (conf);
+\draw[->] (sent) to[loop below,looseness=5] node[lb,below]{RTO or last chance /\\DATA, attempt + 1 ($\le5$)} (sent);
+\draw[->] (sent.340) -- node[lb,above,sloped,pos=0.6]{$X$ + 300 ms} (miss.170);
+\draw[->] (acked) -- node[lb,right]{$X$ + 300 ms} (miss);
+\draw[->] (sent.north) -- ++(0,0.35) -| node[lb,above,pos=0.25]{ACTION\_CONFIRM (the ACK was lost)} (conf.north);
+\end{scope}
+\end{tikzpicture}
+\caption{Finite-state machines, where the arrows are written as ``event / action''. The client also sends SYNC\_REQ every
+second in READY and ARMED, and the coordinator answers it in every state.}
+\label{fig:fsm}
+\end{figure}
+
+\textbf{Clock estimate.} The client sends a request at $t_1$, the coordinator receives it at $t_2$ and answers at $t_3$, and
+the client receives the answer at $t_4$ \cite{cristian,rfc5905}. The client knows $t_1$ and $t_4$ from its own clock, and it
+gets $t_2$ and $t_3$ from the answer. Then it calculates:
+\begin{equation}
+\mathrm{RTT}=(t_4-t_1)-(t_3-t_2),\qquad
+\theta=\left\lfloor\frac{(t_2-t_1)+(t_3-t_4)}{2}\right\rfloor,\qquad
+\text{local deadline}=X-\hat\theta .
+\label{eq:offset}
+\end{equation}
+Here $\theta$ is one offset sample (coordinator clock minus client clock) and $\hat\theta$ is the filtered offset from
+Section~5.1. We get one sample from every \msg{INIT}/\msg{INIT\_ACK} pair and from every
+\msg{SYNC\_REQ}/\msg{SYNC\_RESP} pair.
+
+\section{Message Formats}
+
+All integers are unsigned and in network byte order. Each datagram holds one message, which is a 16-byte header (packed as
+\cmd{struct.pack('!2sBBIQ', ...)}) followed by a body. The length of the body is fixed by the message type. If a datagram has a
+wrong magic, version, type or length, the receiver drops it. None of the fields has a variable length, so we did not need a
+length field.
+
+\begin{table}[H]
+\caption{Common header, 16 bytes}
+\label{tab:header}
+\small
+\begin{tabularx}{\linewidth}{@{}rrlYY@{}}
+\toprule
+offset & bits & field & meaning & why this length \\
+\midrule
+0 & 16 & Magic & ASCII ``CT'' (0x43 0x54) & Two bytes are enough to reject other traffic that reaches the port. \\
+2 & 8 & Version & 2 in this document & One byte, so that the next fields stay aligned. \\
+3 & 8 & Type & 1 to 7, see Table~\ref{tab:types} & We use seven types, so 248 values are still free. \\
+4 & 32 & Sequence & 0 for start-up and sync. Commands count from 1, and \msg{DATA\_ACK} and
+\msg{ACTION\_CONFIRM} echo the number. & We send one command every 0.85~s, so 16 bits would wrap after about 15 hours, while
+32 bits last for more than 100 years. \\
+8 & 64 & Timestamp & Sender's monotonic clock in microseconds & 32 bits of microseconds would wrap after 72 minutes. The field
+starts at byte 8, so it is 8-byte aligned. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\caption{Message types (C = client, S = coordinator). Offsets are from the start of the datagram.}
+\label{tab:types}
+\small
+\begin{tabularx}{\linewidth}{@{}rllllY@{}}
+\toprule
+type & message & way & body & bytes & fields \\
+\midrule
+1 & \msg{INIT} & C$\to$S & \cmd{!HI} & 22 & 16: client ID (16 bits). 18: scheduling horizon (32 bits, \textmu s). \\
+2 & \msg{INIT\_ACK} & S$\to$C & \cmd{!QQ} & 32 & 16: echoed $t_1$. 24: $t_2$. The header timestamp is $t_3$. \\
+3 & \msg{DATA} & S$\to$C & \cmd{!BQB} & 26 & 16: action (8 bits, 1 = marker). 17: deadline $X$ (64 bits, \textmu s).
+25: attempt (8 bits, 1 = first copy). \\
+4 & \msg{ACTION\_CONFIRM} & C$\to$S & \cmd{!QI} & 28 & 16: local deadline (64 bits). 24: arrival margin (32 bits). The header
+timestamp is the execution time. \\
+5 & \msg{SYNC\_REQ} & C$\to$S & \cmd{!H} & 18 & 16: client ID. The header timestamp is $t_1$. \\
+6 & \msg{SYNC\_RESP} & S$\to$C & \cmd{!QQ} & 32 & Same as \msg{INIT\_ACK}. \\
+7 & \msg{DATA\_ACK} & C$\to$S & \cmd{!QB} & 25 & 16: receive time of this copy (64 bits). 24: status (8 bits): 0 accepted,
+1 duplicate, 2 late. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Sample \msg{DATA}.} Command 7 is sent at 1,000,000\us{} as a first copy, and action 1 is due at 1,350,000\us. When a
+command is resent, only the header timestamp and the last byte change.
+
+\cmd{43 54 02 03 00 00 00 07 00 00 00 00 00 0f 42 40} \hfill header: magic, version, type, sequence, timestamp\\
+\cmd{01 00 00 00 00 00 14 99 70 01} \hfill body: action, deadline, attempt
+
+\section{Communication Procedures}
+
+\textbf{Session start.}
+\begin{enumerate}
+\item The coordinator binds its port and waits until the configured number of clients have registered.
+\item The client sends \msg{INIT}. If it gets no answer, it tries again every 500~ms with a new $t_1$, up to 10 times.
+\item The coordinator registers the ID and endpoint and answers with \msg{INIT\_ACK}. If a client that is already registered
+sends \msg{INIT} again, this means that its \msg{INIT\_ACK} was lost, so the coordinator answers again without registering it a
+second time.
+\item The client sends 5 \msg{SYNC\_REQ} about 50~ms apart to fill its filter. The coordinator waits for 1.5~s after the last
+registration before it sends the first command.
+\end{enumerate}
+
+\textbf{Normal command cycle.}
+\begin{enumerate}
+\item The coordinator sets $X$ = now + lead and sends \msg{DATA} with attempt 1 to every client.
+\item The client records the arrival time, calculates its local deadline with~(\ref{eq:offset}), stores the command and
+answers with \msg{DATA\_ACK} and status 0.
+\item While it waits, the client still handles packets and sync timers. It wakes up 1.5~ms before the local deadline and keeps
+checking the clock until the deadline. Then it records the marker and sends \msg{ACTION\_CONFIRM}.
+\item The coordinator collects confirmations until $X$ + 300~ms and logs the result together with the IDs of any missing
+clients. Then it pauses for 200~ms and starts the next command.
+\end{enumerate}
+
+\textbf{Periodic synchronisation.} Every client sends \msg{SYNC\_REQ} once per second, even while a command is pending. The
+coordinator answers it before it does anything else, so $t_3-t_2$ stays small. A \msg{SYNC\_RESP} is only accepted if its echoed
+$t_1$ belongs to a request that is still open.
+
+\textbf{Error recovery.} Table~\ref{tab:errors} lists every case. We do not need a buffer for reordering, since a command is
+identified by its sequence number and executed at its deadline, so the order of the packets does not matter. If copy 2
+arrives before copy 1, the client accepts copy 2 and answers copy 1 as a duplicate. A \msg{SYNC\_RESP} is matched by its echoed
+$t_1$, so an old one is still a valid sample.
+
+\begin{table}[H]
+\caption{Error recovery}
+\label{tab:errors}
+\small
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+situation & action \\
+\midrule
+\msg{INIT} or \msg{INIT\_ACK} lost & The client sends \msg{INIT} again after 500~ms. \\
+\msg{SYNC\_REQ} or \msg{SYNC\_RESP} lost & Nothing is resent, since the next request comes within a second. \\
+\msg{DATA} or \msg{DATA\_ACK} lost & The coordinator resends with attempt + 1 after the RTO or at the last chance. It sends at
+most 5 attempts and never sends after $X$. \\
+Duplicate \msg{DATA} & The client ignores it and answers with status 1. \\
+\msg{DATA} after the local deadline & The client drops it, answers with status 2 and logs a deadline miss. It is never
+executed. \\
+\msg{DATA} beyond the horizon & The client rejects it, answers with status 2 and logs it. \\
+\msg{ACTION\_CONFIRM} lost & The client is listed as missing in the result and the session continues. \\
+Port closed by the peer & The operating system reports a reset, which we log and ignore. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Shutdown.} After the last command, the coordinator keeps answering late packets for one more second. Then it logs a
+summary and exits. A client exits when all of its commands are executed or dropped, or after 10~s without any \msg{DATA}.
+
+\section{Reliability \& Performance Features}
+
+\subsection{Offset filter and its error}
+
+Let the one-way delays be $d_{\mathrm{up}}$ (to the coordinator) and $d_{\mathrm{down}}$ (to the client). Then
+equation~(\ref{eq:offset}) gives
+\begin{equation}
+\theta-\theta_{\mathrm{true}}=\frac{d_{\mathrm{up}}-d_{\mathrm{down}}}{2}.
+\label{eq:asym}
+\end{equation}
+If the two delays are equal they cancel out, no matter how large they are. With jitter the two delays are different at random,
+and a long RTT means that at least one of them was high. For this reason the client keeps the last 8 samples and uses the
+average offset of the 4 samples with the lowest RTT. The window covers about 8~s, so the estimate also follows clock drift.
+However, a constant difference between the two directions does not show in the RTT, so it stays as an error of half that
+difference.
+
+\subsection{Retransmission timeout}
+
+For each client, the coordinator measures $R$, which is the time from \msg{DATA} to \msg{DATA\_ACK}. We follow RFC~6298
+\cite{rfc6298}, but with limits that suit a lead of 300 to 1000~ms:
+\begin{align*}
+\text{first sample:}\quad & \mathrm{SRTT}=R,\qquad \mathrm{RTTVAR}=R/2\\
+\text{later:}\quad & \mathrm{RTTVAR}=\tfrac34\,\mathrm{RTTVAR}+\tfrac14\,|\mathrm{SRTT}-R|,\qquad
+\mathrm{SRTT}=\tfrac78\,\mathrm{SRTT}+\tfrac18\,R\\
+& \mathrm{RTO}=\mathrm{SRTT}+\max(10\text{ ms},\,4\,\mathrm{RTTVAR}),\quad\text{kept between 20 ms and 1 s}
+\end{align*}
+Before the first sample the RTO is 100~ms, and it doubles after each timeout. If a command was resent, we cannot know which copy
+the ACK belongs to, so we only take samples from first-attempt ACKs (Karn's rule \cite{karn}). The doubled value is kept for the
+next commands until we get such a sample. Without this, the timer could never learn an RTT that is longer than its first value.
+
+\subsection{Last-chance resend}
+
+The normal timeout can be longer than the time left before the deadline, and then a lost command would never be repeated. To
+solve this, the coordinator resends a command that was not acknowledged at
+\begin{equation}
+t_{\mathrm{resend}}=\min\left(t_{\mathrm{last}}+\mathrm{RTO},\;\; X-\tfrac12\,\mathrm{SRTT}-20\text{ ms}\right),
+\end{equation}
+where $t_{\mathrm{last}}$ is the time of the previous copy. The second term is the latest time at which we still expect a copy to
+arrive before $X$, with a guard of 20~ms. It is used once per command, and it does not double the RTO since it is not a
+timeout.
+
+\subsection{Execution accuracy and cost}
+
+A sleeping process usually wakes up a fraction of a millisecond late. For this reason the client asks to be woken up 1.5~ms early
+(20~ms on Windows, since its timer is less accurate) and then keeps checking the clock until the deadline. A command is never
+executed late, because if one client acts late then the group did not act at the same moment, and nobody would notice it.
+
+Without loss, one command costs 79 bytes of UDP payload per client (26 + 25 + 28), and synchronisation costs 50 bytes per second
+per client. There is no window. We only keep one command outstanding at a time, since the next command is only useful after we
+know the result of the previous one.
+
+\section{Experimental Evaluation Plan}
+
+\textbf{Baselines.} We compare with the Phase 1 prototype (one clock sample, no resends, kept in \cmd{phase1/}) under the same
+network conditions. We also repeat the stress test with the last-chance resend switched off. In addition, \cmd{compare.py} takes
+the recorded packets of the final code and replays three simpler strategies on them, which are acting on arrival, using one
+sample from start-up, and using the latest raw sample.
+
+\textbf{Method.} The four clients and the coordinator run on one Linux machine over loopback. The clients get clock skews of
+$+40$, $-25$, $+10$ and $-60$~ms, which are logged but never sent. Since they all share the same real clock, we know the true
+execution time exactly and we calculate the divergence from it. Each scenario has 5 runs of 50 commands with a lead of 350~ms
+(300~ms in stress). We capture runs 1 and 2 with tcpdump, and netem uses seed 361.
+
+\begin{table}[H]
+\caption{Scenarios. Each one is applied with \cmd{sudo tc qdisc add dev lo root netem} and removed with
+\cmd{sudo tc qdisc del dev lo root}.}
+\label{tab:scenarios}
+\small
+\begin{tabularx}{\linewidth}{@{}llY@{}}
+\toprule
+scenario & netem options & acceptance criterion \\
+\midrule
+Baseline & none & All clients within 5~ms of each other. \\
+Symmetric delay & \cmd{delay 50ms seed 361} & Divergence within 15~ms. \\
+High jitter & \cmd{delay 40ms 20ms seed 361} & Rolling offset used, divergence within 25~ms. \\
+Bursty loss & \cmd{loss 5\% 10\% seed 361} & Late packets dropped, no crash. \\
+Long bursts (extra) & \cmd{loss gemodel 1.32\% 25\% seed 361} & Late packets dropped, no crash. \\
+Stress (extra) & \cmd{delay 150ms 100ms loss 5\% 10\% seed 361} & Late packets dropped, no crash. \\
+Asymmetric delay & 20~ms to the coordinator, 40~ms to the clients & Every execution within 15~ms of the target. \\
+Clock drift & none; clients drift by $+100$, $-100$, $+50$, $-50$~ppm & Divergence within 5~ms. \\
+Jitter sweep & \cmd{delay 40ms $J$ seed 361}, $J$ = 0 to 40~ms & None, it shows how the divergence grows. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+On loopback, netem delays each packet once, so the 50~ms applies in each direction. The project description writes the loss
+scenario as ``loss 5\% burst 10\%'', but tc does not accept this. We used \cmd{loss 5\% 10\%}, which is 5\% loss with 10\%
+correlation. With these options netem drops far fewer packets than 5\% (about 1.1\% in our logs), and its manual advises against
+them \cite{netem}. This is why we added the long-burst scenario. Its two-state (Gilbert) model drops 5\% on average, in
+bursts of four packets on average. The asymmetric scenario needs one netem queue per direction, selected by the UDP port:
+
+\begin{footnotesize}
+\begin{verbatim}
+sudo tc qdisc add dev lo root handle 1: prio bands 3 priomap 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+sudo tc qdisc add dev lo parent 1:2 handle 20: netem delay 20ms
+sudo tc qdisc add dev lo parent 1:3 handle 30: netem delay 40ms
+sudo tc filter add dev lo parent 1: protocol ip u32 match ip dport 39555 0xffff flowid 1:2
+sudo tc filter add dev lo parent 1: protocol ip u32 match ip sport 39555 0xffff flowid 1:3
+\end{verbatim}
+\end{footnotesize}
+
+\textbf{Metrics.} \sloppy \cmd{execution\_divergence\_ms} is the latest minus the earliest true execution time of one command.
+\cmd{calculated\_clock\_offset} is the filtered offset, which we compare with the true one. \cmd{deadline\_miss\_count} counts the
+late copies that were dropped. \cmd{rtt\_variance} is the variance of the sync RTTs in a run. We also record the error against
+the target time, the resends, the duplicates and the missing confirmations. For every metric we report the minimum, median and
+maximum over the runs. \par\fussy
+
+\textbf{Scripts.} \cmd{./run\_experiment.sh jitter} runs one test and \cmd{./run\_experiments.sh -{}-phase3} runs all of the
+scenarios. The comparisons are run with \cmd{-{}-phase1}, \cmd{-{}-sweep} and \cmd{-{}-no-last-chance}. The results go to a folder
+that is named with the time and the seed. After that, \cmd{python3 analyze.py <folder>} and \cmd{python3 compare.py <folder>}
+rebuild every table and plot. The Python programs also run on Windows, where the network conditions can be set with Clumsy (lag,
+drop) or by running the scripts in WSL2.
+
+\section{Example Use Case Walkthrough}
+
+\textbf{Scenario.} Four machines have to start recording at the same moment, and the network loses packets in bursts. Our example
+is command 10 of the first bursty-loss run (capture and logs in \cmd{evidence/phase3/loss/run-01}), where the copy for client 2
+gets lost.
+
+\begin{enumerate}
+\item \textbf{Start.} The clock of client 2 is 25.000~ms behind the coordinator. The client registered with \msg{INIT}, took five
+quick samples and then one sample per second. When command 10 is sent, its filtered offset is $\hat\theta=25.076$~ms.
+\item \textbf{0.0 ms.} The coordinator sets $X$ = 757,898,128\us, which is now + 350~ms, and sends \msg{DATA} 10 with attempt 1 to
+the four clients. Clients 1, 3 and 4 answer with \msg{DATA\_ACK} and status 0 within 0.35~ms, but nothing comes from client 2.
+\item \textbf{20 ms.} The RTO of client 2 runs out. It is 20~ms, which is the lower limit, since the RTT is only 0.3~ms. The
+coordinator sends attempt 2 with the same sequence number and the same $X$.
+\item \textbf{20.3 ms.} Client 2 accepts the copy and answers with status 0. Its local deadline is
+$757{,}898{,}128-25{,}076=757{,}873{,}052$\us, so it still has 329.5~ms left.
+\item \textbf{70 to 171 ms.} While they are waiting, all four clients do their periodic \msg{SYNC\_REQ}/\msg{SYNC\_RESP}.
+\item \textbf{350.0 ms.} Every client reaches its local deadline, records the marker and sends \msg{ACTION\_CONFIRM}. The true
+execution errors of clients 1 to 4 are $-0.007$, $-0.076$, $-0.018$ and $-0.014$~ms, so the divergence is 0.069~ms. The error of
+client 2 is exactly the error of its offset. Losing the first copy did not affect the accuracy at all, because the execution
+time does not depend on when the command arrived.
+\item \textbf{650 ms.} The coordinator logs the result, which is 4 of 4 confirmed with 1 resend.
+\end{enumerate}
+
+If copy 2 had been lost as well, the doubled timeout would have sent copies 3 to 5 at about 60, 140 and 300~ms. If all five copies are
+lost, client 2 skips the command and the result lists it as missing. The frames are shown in Appendix~A.
+
+\section{Limitations \& Future Work}
+
+\begin{itemize}
+\item \textbf{Asymmetric delay.} A constant difference between the two directions becomes an error of half that difference. If the
+difference is more than 30~ms it breaks our $\pm15$~ms goal, and the protocol has no way to notice it. To measure it we would need
+a second time source, for example GPS or PTP on some of the clients.
+\item \textbf{Confirmations are only sent once.} If an \msg{ACTION\_CONFIRM} is lost, the client is reported as missing even though it
+did the action. A later version could repeat it or attach it to the next \msg{SYNC\_REQ}.
+\item \textbf{Strong jitter.} The median divergence grows by about 0.4~ms for each millisecond of netem jitter. More samples per
+second or a longer window would reduce this, but it would cost more traffic or react slower to drift.
+\item \textbf{Drift.} The filter averages samples that are a few seconds old, so the estimate is always a bit behind a clock that is
+drifting. Fitting both the offset and the rate would fix this.
+\item \textbf{One command at a time, unicast.} The coordinator sends one copy to each client and waits for the result. Larger
+groups would need multicast, and sending commands faster would need several open commands.
+\item \textbf{Extra copies on long paths.} When the RTT is close to the lead, the last-chance copy is sent for nearly every command, since the
+ACK cannot be back in time.
+\item \textbf{No security.} Any host that can reach the port can register or send a false command. An HMAC over the message with a key
+for each client would prevent this, and 32 more bytes would still fit in the 256-byte limit.
+\item \textbf{Evaluation on one machine.} We simulated the clocks by adding a skew and a drift to one real clock, and netem works on
+loopback. Real hosts also have delays from the network card and the driver, which our tests do not show.
+\end{itemize}
+
+\section{References}
+\begingroup
+\renewcommand{\section}[2]{}
+\small
+\begin{thebibliography}{9}\setlength{\itemsep}{0pt}
+\bibitem{rfc768} J. Postel, ``User Datagram Protocol,'' RFC 768, 1980. \url{https://www.rfc-editor.org/rfc/rfc768}
+\bibitem{rfc6298} V. Paxson, M. Allman, J. Chu, and M. Sargent, ``Computing TCP's Retransmission Timer,'' RFC 6298, 2011.
+\url{https://www.rfc-editor.org/rfc/rfc6298}
+\bibitem{rfc5905} D. Mills, J. Martin, J. Burbank, and W. Kasch, ``Network Time Protocol Version 4: Protocol and Algorithms
+Specification,'' RFC 5905, 2010. \url{https://www.rfc-editor.org/rfc/rfc5905}
+\bibitem{karn} P. Karn and C. Partridge, ``Improving Round-Trip Time Estimates in Reliable Transport Protocols,''
+\emph{Proc. ACM SIGCOMM}, pp. 2--7, 1987.
+\bibitem{cristian} F. Cristian, ``Probabilistic clock synchronization,'' \emph{Distributed Computing}, vol. 3, no. 3,
+pp. 146--158, 1989.
+\bibitem{ptp} IEEE Std 1588-2019, ``Precision Clock Synchronization Protocol for Networked Measurement and Control
+Systems,'' 2020.
+\bibitem{mqttsn} A. Stanford-Clark and H. L. Truong, ``MQTT for Sensor Networks (MQTT-SN) Protocol Specification,
+Version 1.2,'' IBM, 2013.
+\bibitem{netem} \emph{tc-netem(8): Network Emulator}, Linux manual page, iproute2.
+\end{thebibliography}
+\endgroup
+\appendix
+\section*{Appendix A. Packet capture excerpt}
+
+These are frames 218 to 237 of \cmd{evidence/phase3/loss/run-01.pcap}, with the times counted from frame 218. S is the coordinator
+(UDP port 39555) and C1 to C4 are the clients. On loopback, tcpdump sees a packet after netem, so the first copy to C2 that was
+lost is not in the capture. We only see the loss from its absence and from the repeat in frame 224.
+
+\begin{footnotesize}
+\begin{verbatim}
+frame   time (ms)  way       message         seq  main fields
+ 218       0.000   S  -> C1  DATA             10  deadline 757898128, attempt 1
+ 219       0.103   S  -> C3  DATA             10  deadline 757898128, attempt 1
+ 220       0.151   S  -> C4  DATA             10  deadline 757898128, attempt 1
+ 221       0.220   C1 -> S   DATA_ACK         10  status 0 (accepted)
+ 222       0.252   C3 -> S   DATA_ACK         10  status 0 (accepted)
+ 223       0.312   C4 -> S   DATA_ACK         10  status 0 (accepted)
+ 224      20.246   S  -> C2  DATA             10  deadline 757898128, attempt 2   <- retransmission
+ 225      20.397   C2 -> S   DATA_ACK         10  status 0 (accepted)             <- recovered
+ 226-233  70-171   SYNC_REQ and SYNC_RESP of the four clients
+ 234     350.000   C2 -> S   ACTION_CONFIRM   10  local deadline 757873052, margin 329473
+ 235     350.017   C1 -> S   ACTION_CONFIRM   10  local deadline 757938122, margin 349735
+ 236     350.002   C4 -> S   ACTION_CONFIRM   10  local deadline 757838114, margin 349626
+ 237     350.018   C3 -> S   ACTION_CONFIRM   10  local deadline 757908110, margin 349676
+
+UDP payload of frame 224 (26 bytes):
+43 54 02 03 00 00 00 0a 00 00 00 00 2d 27 93 ac    "CT", version 2, type 3, seq 10, sent at 757568428
+01 00 00 00 00 2d 2c 9b 90 02                      action 1, deadline 757898128, attempt 2
+\end{verbatim}
+\end{footnotesize}
+\end{document}
