@@ -1,0 +1,20 @@
+{
+    "scenario": "baseline",
+    "run": 2,
+    "udp_port": 39555,
+    "clients": 4,
+    "commands": 50,
+    "lead_ms": 350,
+    "deadline_miss_count": 0,
+    "duplicate_count": 0,
+    "resends": 0,
+    "missing_confirmations": 0,
+    "min_divergence_ms": 0.0,
+    "median_divergence_ms": 0.014,
+    "max_divergence_ms": 0.186,
+    "max_abs_target_error_ms": 0.234,
+    "mean_abs_offset_error_ms": 0.01716326530612245,
+    "rtt_variance_ms2": 0.008601322235526863,
+    "passed": true,
+    "notes": ""
+}

@@ -1,0 +1,31 @@
+jitter_ms,strategy,median_divergence_ms,p95_divergence_ms,max_divergence_ms
+0,Act on arrival,0.102,0.224,0.287
+0,One sample at startup,0.157,0.231,0.232
+0,Latest raw sample,0.149,0.228,0.396
+0,Best 4 of 8 (ChronoTick),0.084,0.141,0.181
+5,Act on arrival,6.364,9.104,9.618
+5,One sample at startup,3.773,6.400,6.401
+5,Latest raw sample,4.044,6.901,9.200
+5,Best 4 of 8 (ChronoTick),1.713,3.775,5.091
+10,Act on arrival,12.623,18.662,19.291
+10,One sample at startup,10.790,13.388,13.389
+10,Latest raw sample,8.596,14.203,16.368
+10,Best 4 of 8 (ChronoTick),3.831,7.244,10.477
+20,Act on arrival,24.580,36.600,39.335
+20,One sample at startup,12.088,21.212,21.222
+20,Latest raw sample,17.038,29.751,36.378
+20,Best 4 of 8 (ChronoTick),7.709,15.041,21.199
+30,Act on arrival,35.286,53.645,57.660
+30,One sample at startup,31.995,39.178,39.179
+30,Latest raw sample,25.299,43.533,50.634
+30,Best 4 of 8 (ChronoTick),13.151,23.176,26.349
+40,Act on arrival,50.548,72.143,78.930
+40,One sample at startup,47.287,55.625,55.630
+40,Latest raw sample,33.256,57.120,73.261
+40,Best 4 of 8 (ChronoTick),14.319,26.768,35.260
+0,Best 4 of 8 (model),0.000,0.000,0.000
+5,Best 4 of 8 (model),2.036,3.700,6.140
+10,Best 4 of 8 (model),4.072,7.399,12.279
+20,Best 4 of 8 (model),8.144,14.799,24.558
+30,Best 4 of 8 (model),12.217,22.198,36.837
+40,Best 4 of 8 (model),16.289,29.597,49.117

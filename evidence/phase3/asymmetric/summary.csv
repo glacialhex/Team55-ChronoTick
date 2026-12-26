@@ -1,0 +1,6 @@
+scenario,run,udp_port,clients,commands,completed_commands,lead_ms,deadline_miss_count,duplicate_count,resends,missing_confirmations,min_divergence_ms,median_divergence_ms,max_divergence_ms,max_abs_target_error_ms,mean_abs_offset_error_ms,rtt_variance_ms2,passed,notes
+asymmetric,1,39555,4,50,50,350,0,0,0,0,0.018,0.089,0.209,10.107,9.959704081632653,0.003158056122448997,True,
+asymmetric,2,39555,4,50,50,350,0,0,0,0,0.041,0.069,0.141,10.052,9.998576530612246,0.013190633173677592,True,
+asymmetric,3,39555,4,50,50,350,0,0,0,0,0.027,0.091,0.13,10.054,9.987867346938776,0.004725378253852577,True,
+asymmetric,4,39555,4,50,50,350,0,0,0,0,0.018,0.1025,0.181,10.107,9.964591836734694,0.003964615238442283,True,
+asymmetric,5,39555,4,50,50,350,0,0,0,0,0.042,0.0955,0.182,10.07,9.953489795918367,0.00752047501041233,True,

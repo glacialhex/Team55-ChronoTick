@@ -1,0 +1,8 @@
+{"event":"listening","at_us":538358069,"host":"127.0.0.1","port":39555}
+{"event":"recv","at_us":538415140,"kind":"INIT","seq":0,"peer":["127.0.0.1",55130],"bytes":22,"header_us":538414928,"body":[1,1000000]}
+{"event":"send","at_us":538415245,"kind":"INIT_ACK","seq":0,"peer":["127.0.0.1",55130],"bytes":32,"header_us":538415217,"body":[538414928,538415140]}
+{"event":"registered","at_us":538415261,"client_id":1,"horizon_us":1000000}
+{"event":"recv","at_us":538415283,"kind":"INIT","seq":0,"peer":["127.0.0.1",46416],"bytes":22,"header_us":538414928,"body":[3,1000000]}
+{"event":"send","at_us":538415321,"kind":"INIT_ACK","seq":0,"peer":["127.0.0.1",46416],"bytes":32,"header_us":538415307,"body":[538414928,538415283]}
+{"event":"registered","at_us":538415332,"client_id":3,"horizon_us":1000000}
+{"event":"error","at_us":568361121,"message":"timed out"}

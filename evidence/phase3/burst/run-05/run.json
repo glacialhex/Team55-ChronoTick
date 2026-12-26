@@ -1,0 +1,21 @@
+{
+    "scenario": "burst",
+    "run": 5,
+    "udp_port": 39555,
+    "clients": 4,
+    "commands": 50,
+    "completed_commands": 50,
+    "lead_ms": 350,
+    "deadline_miss_count": 0,
+    "duplicate_count": 6,
+    "resends": 28,
+    "missing_confirmations": 7,
+    "min_divergence_ms": 0.013,
+    "median_divergence_ms": 0.043,
+    "max_divergence_ms": 0.071,
+    "max_abs_target_error_ms": 0.063,
+    "mean_abs_offset_error_ms": 0.016142105263157895,
+    "rtt_variance_ms2": 0.012571777728531856,
+    "passed": true,
+    "notes": ""
+}

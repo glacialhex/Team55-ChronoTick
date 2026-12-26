@@ -1,0 +1,2 @@
+{"event":"send","at_us":538415036,"kind":"INIT","seq":0,"peer":["127.0.0.1",39555],"bytes":22,"header_us":538414928,"body":[1,1000000]}
+{"event":"error","at_us":543420177,"message":"timed out"}

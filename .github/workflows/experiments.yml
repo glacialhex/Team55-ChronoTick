@@ -1,0 +1,41 @@
+name: experiments
+
+on:
+  workflow_dispatch:
+    inputs:
+      options:
+        description: Extra options for run_experiments.sh, for example --quick
+        default: ""
+  push:
+    branches: ["experiments/**"]
+
+jobs:
+  netem:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04]
+        mode: ["--phase3", "--phase1", "--sweep", "--no-last-chance"]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install tools and netem
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q iproute2 tcpdump
+          sudo modprobe sch_netem || {
+            sudo apt-get install -y -q "linux-modules-extra-$(uname -r)"
+            sudo modprobe sch_netem
+          }
+          python3 -m pip install --quiet --break-system-packages -r requirements.txt
+      - name: Run the experiments
+        run: |
+          EXTRA="${{ inputs.options }}"
+          if [ "$GITHUB_REF_NAME" = experiments/quick ]; then EXTRA=--quick; fi
+          OUT=results/run ./run_experiments.sh ${{ matrix.mode }} $EXTRA
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: results${{ matrix.mode }}
+          path: results/run

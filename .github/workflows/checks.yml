@@ -6,8 +6,15 @@ on:
     branches: [main]
 
 jobs:
-  checks:
-    runs-on: ubuntu-latest
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -21,3 +28,15 @@ jobs:
         run: python -m pyflakes $(git ls-files '*.py')
       - name: Protocol self-test
         run: python protocol.py
+      - name: Loopback run with four clients
+        run: |
+          python experiment.py --scenario baseline --runs 1 --commands 10 --out results/ci
+          python -c "import csv, sys; row = next(csv.DictReader(open('results/ci/summary.csv'))); print(row); sys.exit(row['completed_commands'] != '10')"
+
+  checks:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Both systems passed
+        run: test "${{ needs.test.result }}" = "success"

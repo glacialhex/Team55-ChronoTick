@@ -1,0 +1,25 @@
+{"event":"listening","at_us":629267115,"host":"127.0.0.1","port":39555}
+{"event":"recv","at_us":629379732,"kind":"INIT","seq":0,"peer":["127.0.0.1",60743],"bytes":22,"header_us":629324877,"body":[3,1000000]}
+{"event":"send","at_us":629379926,"kind":"INIT_ACK","seq":0,"peer":["127.0.0.1",60743],"bytes":32,"header_us":629379867,"body":[629324877,629379732]}
+{"event":"registered","at_us":629379947,"client_id":3,"horizon_us":1000000}
+{"event":"recv","at_us":629412077,"kind":"INIT","seq":0,"peer":["127.0.0.1",43365],"bytes":22,"header_us":629326757,"body":[2,1000000]}
+{"event":"send","at_us":629412212,"kind":"INIT_ACK","seq":0,"peer":["127.0.0.1",43365],"bytes":32,"header_us":629412171,"body":[629326757,629412077]}
+{"event":"registered","at_us":629412230,"client_id":2,"horizon_us":1000000}
+{"event":"recv","at_us":629522206,"kind":"INIT","seq":0,"peer":["127.0.0.1",55324],"bytes":22,"header_us":629326757,"body":[4,1000000]}
+{"event":"send","at_us":629522322,"kind":"INIT_ACK","seq":0,"peer":["127.0.0.1",55324],"bytes":32,"header_us":629522288,"body":[629326757,629522206]}
+{"event":"registered","at_us":629522337,"client_id":4,"horizon_us":1000000}
+{"event":"recv","at_us":629549871,"kind":"INIT","seq":0,"peer":["127.0.0.1",45149],"bytes":22,"header_us":629324877,"body":[1,1000000]}
+{"event":"send","at_us":629549982,"kind":"INIT_ACK","seq":0,"peer":["127.0.0.1",45149],"bytes":32,"header_us":629549948,"body":[629324877,629549871]}
+{"event":"registered","at_us":629549999,"client_id":1,"horizon_us":1000000}
+{"event":"send","at_us":629550050,"kind":"DATA","seq":1,"peer":["127.0.0.1",60743],"bytes":25,"header_us":629550032,"body":[1,629850032]}
+{"event":"send","at_us":629550072,"kind":"DATA","seq":1,"peer":["127.0.0.1",43365],"bytes":25,"header_us":629550032,"body":[1,629850032]}
+{"event":"send","at_us":629550088,"kind":"DATA","seq":1,"peer":["127.0.0.1",55324],"bytes":25,"header_us":629550032,"body":[1,629850032]}
+{"event":"send","at_us":629550102,"kind":"DATA","seq":1,"peer":["127.0.0.1",45149],"bytes":25,"header_us":629550032,"body":[1,629850032]}
+{"event":"recv","at_us":629952333,"kind":"ACTION_CONFIRM","seq":1,"peer":["127.0.0.1",43365],"bytes":28,"header_us":629870222,"body":[629870221,171344]}
+{"event":"confirmation","at_us":629952445,"seq":1,"client_id":2,"target_us":629850032,"execution_server_us":629850033,"error_us":1,"local_execution_us":629870222,"lead_at_receive_us":171344}
+{"event":"recv","at_us":630040344,"kind":"ACTION_CONFIRM","seq":1,"peer":["127.0.0.1",55324],"bytes":28,"header_us":629794035,"body":[629794033,168055]}
+{"event":"confirmation","at_us":630040462,"seq":1,"client_id":4,"target_us":629850032,"execution_server_us":629850034,"error_us":2,"local_execution_us":629794035,"lead_at_receive_us":168055}
+{"event":"recv","at_us":630080198,"kind":"ACTION_CONFIRM","seq":1,"peer":["127.0.0.1",60743],"bytes":28,"header_us":629912712,"body":[629912711,212432]}
+{"event":"confirmation","at_us":630080299,"seq":1,"client_id":3,"target_us":629850032,"execution_server_us":629850033,"error_us":1,"local_execution_us":629912712,"lead_at_receive_us":212432}
+{"event":"missing_confirmations","at_us":630851204,"seq":1,"client_ids":[1]}
+{"event":"error","at_us":630851303,"message":"missing confirmations for command 1: [1]"}

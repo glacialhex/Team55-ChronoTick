@@ -1,0 +1,2 @@
+netem: delay 150ms 100ms loss 5% 10% seed 361
+qdisc netem 8004: root refcnt 2 limit 1000 delay 150ms  100ms loss 5% 10% seed 361

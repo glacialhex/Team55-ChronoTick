@@ -1,0 +1,5 @@
+client_id,at_us,rtt_us,raw_offset_us,offset_us,expected_offset_us,offset_error_ms
+1,346517179,243,80,80,0,0.08
+2,346518297,176,48,48,0,0.048
+3,346517370,510,203,203,0,0.203
+4,346518216,85,13,13,0,0.013

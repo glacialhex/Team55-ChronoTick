@@ -50,7 +50,7 @@ BODY_FORMAT = {
 
 
 def now_us():
-    return time.monotonic_ns() // 1000
+    return time.perf_counter_ns() // 1000
 
 
 @dataclass(frozen=True)
@@ -92,7 +92,11 @@ def send(sock, peer, kind, seq, timestamp_us, *body):
 
 
 def receive(sock):
-    raw, peer = sock.recvfrom(65535)
+    try:
+        raw, peer = sock.recvfrom(65535)
+    except ConnectionResetError:
+        emit("recv_reset")
+        return None, None, now_us()
     received_us = now_us()
     try:
         packet = decode(raw)
